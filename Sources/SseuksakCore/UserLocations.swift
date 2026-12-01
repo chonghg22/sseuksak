@@ -9,12 +9,20 @@ public struct UserLocations: Sendable, Hashable {
     /// 앱을 찾는 폴더. 기본은 `/Applications`와 `~/Applications`.
     public let applicationFolders: [URL]
 
+    /// 홈 · 앱 폴더가 심볼릭 링크(또는 링크를 거치는 경로)이면 실제 경로로 바꿔 둔다.
+    /// 그래야 그 아래의 캐시 · 로그 경로가 링크 없이 만들어지고, 정리 때 `PathGuard`가 받아들인다.
+    /// (`~/Library/Caches` 같은 하위 폴더 자체가 링크이면 그대로 두고, `PathGuard`가 그 루트를 쓰지 않는다.)
     public init(home: URL, applicationFolders: [URL]? = nil) {
-        self.home = home.standardizedFileURL
-        self.applicationFolders = applicationFolders ?? [
+        self.home = UserLocations.resolved(home)
+        self.applicationFolders = (applicationFolders ?? [
             URL(fileURLWithPath: "/Applications", isDirectory: true),
             self.home.appendingPathComponent("Applications", isDirectory: true),
-        ]
+        ]).map(UserLocations.resolved)
+    }
+
+    static func resolved(_ url: URL) -> URL {
+        if let real = PathGuard.realPath(url.path) { return URL(fileURLWithPath: real, isDirectory: true) }
+        return url.standardizedFileURL
     }
 
     /// 현재 사용자의 실제 홈 폴더.

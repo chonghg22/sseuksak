@@ -121,6 +121,12 @@ public struct JunkScanner: Sendable {
         var candidates: [Candidate] = []
         var claimed: [String] = [] // 다른 분류가 가져간 Caches 안 경로
 
+        /// 정리 때 `PathGuard`가 받아들이는 루트인지: 진짜 폴더이고 경로 어디에도 심볼릭 링크가 없다.
+        /// (예: `~/.cache`가 문서 폴더를 가리키는 링크이면 그 안을 캐시로 보여 주지 않는다.)
+        func isUsableRoot(_ url: URL) -> Bool {
+            DirectoryListing.isRealDirectory(url) && PathGuard.unlinkedRealPath(url.path) != nil
+        }
+
         func idFor(_ category: JunkCategory, _ url: URL) -> String {
             "\(category.rawValue):\(tildePath(url, home: locations.home))"
         }
@@ -146,7 +152,7 @@ public struct JunkScanner: Sendable {
                 var targets: [URL] = []
                 var found = false
                 for path in def.paths {
-                    guard DirectoryListing.isRealDirectory(path) else { continue }
+                    guard isUsableRoot(path) else { continue }
                     claimed.append(path.standardizedFileURL.path)
                     if let list = contents(of: path) {
                         found = true
@@ -154,7 +160,7 @@ public struct JunkScanner: Sendable {
                     }
                 }
                 guard found else { continue }
-                let display = def.paths.first { DirectoryListing.isRealDirectory($0) } ?? def.paths[0]
+                let display = def.paths.first { isUsableRoot($0) } ?? def.paths[0]
                 candidates.append(Candidate(id: "\(category.rawValue):\(def.key)", category: category, name: def.name,
                                             displayURL: display, safety: def.safety, note: def.note,
                                             targets: targets, measureURLs: targets))
@@ -166,7 +172,9 @@ public struct JunkScanner: Sendable {
 
         // 2. 개발 도구 캐시
         addDefinitions(developerDefinitions(), category: .developerCaches)
-        if case .entries(let list) = DirectoryListing.children(of: locations.dotCache) {
+        if !isUsableRoot(locations.dotCache) {
+            // 없거나 링크 — 보지 않는다
+        } else if case .entries(let list) = DirectoryListing.children(of: locations.dotCache) {
             for child in list where child.lastPathComponent != ".DS_Store" {
                 guard let targets = contents(of: child), !targets.isEmpty else { continue }
                 candidates.append(Candidate(id: idFor(.developerCaches, child), category: .developerCaches,
@@ -180,7 +188,7 @@ public struct JunkScanner: Sendable {
 
         // 3. Caches 목록
         var cacheChildren: [URL] = []
-        switch DirectoryListing.children(of: locations.caches) {
+        switch isUsableRoot(locations.caches) ? DirectoryListing.children(of: locations.caches) : .missing {
         case .entries(let list): cacheChildren = list.filter { DirectoryListing.isRealDirectory($0) }
         case .unreadable: unreadable.append(locations.caches)
         case .missing: break
@@ -210,7 +218,9 @@ public struct JunkScanner: Sendable {
         }
 
         // 6. 로그
-        if case .entries(let list) = DirectoryListing.children(of: locations.logs) {
+        if !isUsableRoot(locations.logs) {
+            // 없거나 링크 — 보지 않는다
+        } else if case .entries(let list) = DirectoryListing.children(of: locations.logs) {
             for child in list where child.lastPathComponent != ".DS_Store" {
                 guard let targets = contents(of: child), !targets.isEmpty else { continue }
                 candidates.append(Candidate(id: idFor(.logs, child), category: .logs, name: child.lastPathComponent,
@@ -222,7 +232,7 @@ public struct JunkScanner: Sendable {
         }
 
         // 7. 휴지통
-        switch DirectoryListing.children(of: locations.trash) {
+        switch isUsableRoot(locations.trash) ? DirectoryListing.children(of: locations.trash) : .missing {
         case .entries(let list):
             let targets = list.filter { $0.lastPathComponent != ".DS_Store" }
             if !targets.isEmpty {

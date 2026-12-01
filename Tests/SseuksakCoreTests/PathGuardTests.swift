@@ -94,17 +94,49 @@ struct PathGuardTests {
         #expect(g.check(link) == .success(link.path))
     }
 
-    @Test func 링크로_된_루트도_표준화() throws {
+    @Test func 링크로_된_허용_루트는_쓰지_않는다() throws {
         let t = try TempDir()
-        let realRoot = try t.dir("real-root")
-        let linkedRoot = try t.symlink("linked-root", to: realRoot)
-        let file = try t.file("real-root/a.txt")
-        let g = PathGuard(allowedRoots: [linkedRoot])
-        #expect(g.allowedRoots == [realRoot.path])
+        // 루트 자체가 링크: ~/.cache → ~/Documents/Projects 같은 경우
+        let projects = try t.dir("home/Documents/Projects")
+        let file = try t.file("home/Documents/Projects/app/main.swift")
+        let linkedRoot = try t.symlink("home/.cache", to: projects)
+        // 루트의 부모가 링크: ~/.npm → 다른 곳, 루트는 ~/.npm/_cacache
+        try t.dir("elsewhere/_cacache")
+        let inner = try t.file("elsewhere/_cacache/x")
+        try t.symlink("home/.npm", to: t.url.appendingPathComponent("elsewhere"))
+        let viaParent = t.url.appendingPathComponent("home/.npm/_cacache")
+
+        let g = PathGuard(allowedRoots: [linkedRoot, viaParent])
+        #expect(g.allowedRoots.isEmpty)
+        #expect(g.check(file) == .failure(.outsideAllowedRoots))
+        #expect(g.check(URL(fileURLWithPath: linkedRoot.path + "/app")) == .failure(.outsideAllowedRoots))
+        #expect(g.check(URL(fileURLWithPath: viaParent.path + "/x")) == .failure(.outsideAllowedRoots))
+        #expect(g.check(inner) == .failure(.outsideAllowedRoots))
+    }
+
+    @Test func 허용_루트는_검사할_때마다_다시_읽는다() throws {
+        let t = try TempDir()
+        let root = t.url.appendingPathComponent("later")
+        let g = PathGuard(allowedRoots: [root])
+        #expect(g.allowedRoots.isEmpty)
+        let file = try t.file("later/a.txt")
         #expect(g.check(file) == .success(file.path))
-        #expect(g.check(URL(fileURLWithPath: linkedRoot.path + "/a.txt")) == .success(file.path))
-        // 링크 경로로 루트 자체를 가리켜도 거부
-        #expect(g.check(linkedRoot) == .failure(.outsideAllowedRoots) || g.check(linkedRoot) == .failure(.isAllowedRoot))
+        // 나중에 링크로 바뀌면 더는 쓰지 않는다
+        try FileManager.default.moveItem(at: root, to: t.url.appendingPathComponent("moved"))
+        try t.symlink("later", to: t.url.appendingPathComponent("moved"))
+        #expect(g.check(URL(fileURLWithPath: root.path + "/a.txt")) == .failure(.outsideAllowedRoots))
+    }
+
+    @Test func 조합형과_완성형_이름은_같은_경로로_본다() throws {
+        let t = try TempDir()
+        let nfd = "캐시 폴더".decomposedStringWithCanonicalMapping
+        let nfc = "캐시 폴더".precomposedStringWithCanonicalMapping
+        try t.file("\(nfd)/a.bin")
+        let g = PathGuard(allowedRoots: [t.url.appendingPathComponent(nfc)],
+                          protected: [t.url.appendingPathComponent(nfc)])
+        #expect(g.allowedRoots.count == 1)
+        #expect(g.check(t.url.appendingPathComponent("\(nfc)/a.bin")).isSuccess)
+        #expect(g.check(t.url.appendingPathComponent(nfd)) == .failure(.isAllowedRoot))
     }
 
     @Test func 실제_환경의_허용_루트_구성() {
@@ -115,4 +147,8 @@ struct PathGuardTests {
         #expect(loc.protectedFolders.contains(loc.home))
         #expect(loc.protectedFolders.contains(loc.caches))
     }
+}
+
+extension Result {
+    var isSuccess: Bool { if case .success = self { return true } else { return false } }
 }

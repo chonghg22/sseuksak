@@ -127,12 +127,25 @@ public final class Cleaner: @unchecked Sendable {
             // isDirectory: false — 링크가 폴더를 가리켜도 경로 끝에 "/"가 붙지 않게 한다
             // ("link/"는 링크가 아니라 링크가 가리키는 폴더를 뜻한다).
             let target = URL(fileURLWithPath: canonical, isDirectory: false)
+            var st = stat()
+            let isLink = lstat(canonical, &st) == 0 && (st.st_mode & S_IFMT) == S_IFLNK
+            // 휴지통 이동은 링크를 옮기지 않는다(시스템 휴지통 기능이 링크를 따라갈 수 있다).
+            // 큰 파일 · 앱 목록에는 링크가 나오지 않으므로 앱 관련 파일 중 링크인 것만 여기에 걸린다.
+            if mode == .moveToTrash, isLink {
+                report.skipped.append(.init(path: display(target), reason: "심볼릭 링크라 옮기지 않음"))
+                continue
+            }
+            // 폴더를 통째로 지울 때 그 안에 다른 볼륨(디스크 이미지 · 네트워크 드라이브)이 붙어 있으면
+            // 그 볼륨의 파일까지 지워진다. 그런 폴더는 건너뛴다.
+            if mode == .delete, !isLink, Cleaner.crossesVolume(canonical) {
+                report.skipped.append(.init(path: display(target), reason: "다른 볼륨이 연결된 폴더라 건너뜀"))
+                continue
+            }
             let before = SizeCalculator.measure(target).bytes
             do {
                 switch mode {
                 case .delete:
-                    var st = stat()
-                    if lstat(canonical, &st) == 0, (st.st_mode & S_IFMT) == S_IFLNK {
+                    if isLink {
                         // 심볼릭 링크는 따라가지 않고 링크만 지운다
                         guard unlink(canonical) == 0 else {
                             throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
@@ -162,6 +175,29 @@ public final class Cleaner: @unchecked Sendable {
     }
 
     func display(_ url: URL) -> String { tildePath(url, home: home) }
+
+    /// 폴더가 부모 폴더와 다른 볼륨이거나(그 자리에 볼륨이 붙음), 안 어딘가에 다른 볼륨이 붙어 있으면 true.
+    /// 심볼릭 링크는 따라가지 않는다. 폴더가 아니면 false.
+    static func crossesVolume(_ path: String) -> Bool {
+        var st = stat()
+        guard lstat(path, &st) == 0, (st.st_mode & S_IFMT) == S_IFDIR else { return false }
+        var parent = stat()
+        guard lstat((path as NSString).deletingLastPathComponent, &parent) == 0 else { return true }
+        let device = st.st_dev
+        if device != parent.st_dev { return true }
+        let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey]
+        guard let enumerator = FileManager.default.enumerator(
+            at: URL(fileURLWithPath: path, isDirectory: true), includingPropertiesForKeys: keys, options: [],
+            errorHandler: { _, _ in true }
+        ) else { return true }
+        for case let child as URL in enumerator {
+            guard let v = try? child.resourceValues(forKeys: Set(keys)),
+                  v.isDirectory == true, v.isSymbolicLink != true else { continue }
+            var cst = stat()
+            if lstat(child.path, &cst) == 0, cst.st_dev != device { return true }
+        }
+        return false
+    }
 
     static func reason(for error: Error) -> String {
         let ns = error as NSError
