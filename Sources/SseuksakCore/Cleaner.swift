@@ -25,6 +25,8 @@ public final class Cleaner: @unchecked Sendable {
     public let trashGuard: PathGuard
     let trasher: Trasher
     let home: URL
+    /// 앱을 휴지통으로 옮긴 뒤 Launchpad · Dock에 남은 그 앱의 칸을 없앤다(실제 환경에서만 넣는다. 시험 · 가짜 홈은 nil).
+    public var appLeftovers: AppLeftoverCleaner?
 
     public init(deleteGuard: PathGuard, trashGuard: PathGuard, trasher: Trasher = SystemTrasher(), home: URL) {
         self.deleteGuard = deleteGuard
@@ -95,6 +97,15 @@ public final class Cleaner: @unchecked Sendable {
             targets.append(URL(fileURLWithPath: item.path, isDirectory: false))
         }
         report.merge(remove(targets, mode: .moveToTrash, progress: progress))
+        // 앱 번들을 실제로 옮겼으면 Launchpad · Dock에 남은 칸을 정리한다
+        let app = plan.app
+        if let leftovers = appLeftovers, let bundleID = app.bundleIdentifier, itemIDs.contains(app.id),
+           !report.skipped.contains(where: { $0.path == display(URL(fileURLWithPath: app.path)) || $0.path == app.id }),
+           !FileManager.default.fileExists(atPath: app.path) {
+            if let note = leftovers.cleanUp(bundleID: bundleID, removedAppPath: app.path).summary {
+                report.notes.append(note)
+            }
+        }
         return report
     }
 

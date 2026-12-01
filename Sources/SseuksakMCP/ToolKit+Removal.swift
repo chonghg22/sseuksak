@@ -289,6 +289,7 @@ extension ToolKit {
             summary = "Moved \(report.processedCount) of \(selected) selected items (\(formatBytesShort(report.trashedBytes))) to the Trash. Space is freed when the Trash is emptied."
         }
         if !report.skipped.isEmpty { summary += " Skipped \(report.skipped.count) (see skipped for reasons)." }
+        if !report.notes.isEmpty { summary += " Also: " + report.notes.joined(separator: " ") }
         let pairs: [(String, JSONValue)] = [
             ("status", "done"),
             ("summary", .string(summary)),

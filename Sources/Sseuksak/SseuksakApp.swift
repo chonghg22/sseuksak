@@ -101,7 +101,9 @@ enum Services {
         if LaunchOptions.fakeHome != nil {
             return Cleaner(locations: locations, trasher: FolderTrasher(folder: locations.trash))
         }
-        return Cleaner(locations: locations)
+        let cleaner = Cleaner(locations: locations)
+        cleaner.appLeftovers = .live()
+        return cleaner
     }()
 }
 

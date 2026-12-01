@@ -40,7 +40,8 @@ struct AppsView: View {
                     NoticeCard(tone: report.skippedCount == 0 ? .success : .warning,
                                symbol: report.skippedCount == 0 ? "checkmark" : "exclamationmark",
                                title: "\(shortBytes(report.trashedBytes))를 휴지통으로 옮겼어요",
-                               message: report.skippedCount == 0 ? "휴지통에서 되돌릴 수 있어요." : "건너뜀 \(report.skippedCount)개 · \(report.skipped.first?.reason ?? "")",
+                               message: (report.skippedCount == 0 ? "휴지통에서 되돌릴 수 있어요." : "건너뜀 \(report.skippedCount)개 · \(report.skipped.first?.reason ?? "")")
+                                   + report.notes.map { " " + $0 }.joined(),
                                onClose: { withMotion { model.lastReport = nil } })
                 }
                 EmptyStateView(symbol: "square.grid.2x2", color: P.violet, title: "제거할 앱을 골라 주세요",

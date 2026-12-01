@@ -131,6 +131,8 @@ public struct CleanReport: Codable, Sendable, Equatable {
     /// 휴지통으로 옮긴 바이트
     public var trashedBytes: Int64 = 0
     public var skipped: [Skipped] = []
+    /// 덧붙여 한 일(예: Launchpad 아이콘도 지움)
+    public var notes: [String] = []
 
     public var skippedCount: Int { skipped.count }
 
@@ -141,5 +143,6 @@ public struct CleanReport: Codable, Sendable, Equatable {
         freedBytes += other.freedBytes
         trashedBytes += other.trashedBytes
         skipped += other.skipped
+        notes += other.notes
     }
 }

@@ -40,7 +40,9 @@ public struct MCPEnvironment: Sendable {
     /// 실제 사용자 환경: 실제 홈, 시스템 휴지통, macOS 확인 창.
     public static func live() -> MCPEnvironment {
         let locations = UserLocations.current
-        return MCPEnvironment(locations: locations, cleaner: Cleaner(locations: locations), confirmer: DialogConfirmer())
+        let cleaner = Cleaner(locations: locations)
+        cleaner.appLeftovers = .live()
+        return MCPEnvironment(locations: locations, cleaner: cleaner, confirmer: DialogConfirmer())
     }
 }
 
