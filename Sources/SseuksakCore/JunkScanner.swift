@@ -76,6 +76,16 @@ public struct JunkScanner: Sendable {
         progress: @Sendable (ScanProgress) -> Void = { _ in },
         isCancelled: @Sendable () -> Bool = { false }
     ) throws -> JunkScanResult {
+        try scan(progress: progress, isCancelled: isCancelled, onEvent: { _ in })
+    }
+
+    /// `scan(progress:isCancelled:)`과 같고, 진행 중에 무엇을 재는지 · 무엇을 찾았는지를 `onEvent`로 넘긴다.
+    /// 화면이 찾는 대로 분류별 용량을 채우는 데 쓴다. 결과는 콜백이 없을 때와 같다.
+    public func scan(
+        progress: @Sendable (ScanProgress) -> Void = { _ in },
+        isCancelled: @Sendable () -> Bool = { false },
+        onEvent: @Sendable (JunkScanEvent) -> Void
+    ) throws -> JunkScanResult {
         progress(ScanProgress(fraction: 0, message: "스캔할 폴더를 찾는 중"))
         var unreadable: [URL] = []
         let candidates = buildCandidates(unreadable: &unreadable)
@@ -86,13 +96,15 @@ public struct JunkScanner: Sendable {
             if isCancelled() { throw CancellationError() }
             progress(ScanProgress(fraction: Double(index) / Double(max(candidates.count, 1)),
                                   message: "\(candidate.category.title) · \(candidate.name)"))
+            onEvent(.measuring(candidate.category, name: candidate.name,
+                               fraction: Double(index) / Double(max(candidates.count, 1))))
             let m = SizeCalculator.measure(candidate.measureURLs, isCancelled: isCancelled)
             if isCancelled() { throw CancellationError() }
             if m.hadUnreadable, candidate.category == .docker || m.bytes == 0 {
                 unreadable.append(candidate.displayURL)
             }
             guard m.bytes > 0 else { continue }
-            items.append(JunkItem(
+            let item = JunkItem(
                 id: candidate.id,
                 category: candidate.category,
                 name: candidate.name,
@@ -102,7 +114,9 @@ public struct JunkScanner: Sendable {
                 size: m.bytes,
                 fileCount: m.fileCount,
                 targets: candidate.targets.map(\.path)
-            ))
+            )
+            items.append(item)
+            onEvent(.found(item))
         }
         progress(ScanProgress(fraction: 1, message: "스캔 완료"))
 
@@ -255,6 +269,14 @@ public struct JunkScanner: Sendable {
 
         return candidates
     }
+}
+
+/// 정크 스캔 중에 일어나는 일(화면 표시용)
+public enum JunkScanEvent: Sendable, Equatable {
+    /// 이 분류의 이 항목을 재기 시작한다. `fraction`은 0...1
+    case measuring(JunkCategory, name: String, fraction: Double)
+    /// 항목 하나를 다 쟀다(0바이트 항목은 오지 않는다)
+    case found(JunkItem)
 }
 
 /// 앱 자신의 정보

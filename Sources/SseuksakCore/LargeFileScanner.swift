@@ -56,6 +56,22 @@ public struct LargeFileScanner: Sendable {
         progress: @Sendable (ScanProgress) -> Void = { _ in },
         isCancelled: @Sendable () -> Bool = { false }
     ) throws -> LargeFileScanResult {
+        try scan(progress: progress, isCancelled: isCancelled, onEvent: { _ in })
+    }
+
+    /// macOS가 처음 읽을 때 접근을 허용할지 묻는 홈 폴더(데스크탑 · 문서 · 다운로드).
+    /// 이 폴더에 들어가면 사용자가 답할 때까지 스캔이 멈춘다.
+    public static func permissionPromptFolders(home: URL) -> [URL] {
+        ["Desktop", "Documents", "Downloads"].map { home.standardizedFileURL.appendingPathComponent($0, isDirectory: true) }
+    }
+
+    /// `scan(progress:isCancelled:)`과 같고, 찾는 대로 `onEvent`로 넘긴다.
+    /// 화면이 스캔이 끝나기 전에 줄을 늘려 가는 데 쓴다. 결과는 콜백이 없을 때와 같다.
+    public func scan(
+        progress: @Sendable (ScanProgress) -> Void = { _ in },
+        isCancelled: @Sendable () -> Bool = { false },
+        onEvent: @Sendable (LargeFileScanEvent) -> Void
+    ) throws -> LargeFileScanResult {
         let keys: [URLResourceKey] = [.isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey,
                                       .totalFileAllocatedSizeKey, .fileAllocatedSizeKey, .fileSizeKey,
                                       .contentModificationDateKey]
@@ -77,6 +93,7 @@ public struct LargeFileScanner: Sendable {
             if count % 500 == 0 {
                 if isCancelled() { throw CancellationError() }
             }
+            if count % 250 == 0 { onEvent(.checked(count)) }
             if count % 5000 == 0 {
                 progress(ScanProgress(fraction: -1, message: "\(lastTopLevel) 살펴보는 중 · 파일 \(count.formatted())개 확인 · 큰 파일 \(files.count)개"))
             }
@@ -85,6 +102,7 @@ public struct LargeFileScanner: Sendable {
                 if excludedPaths.contains(url.standardizedFileURL.path) { enumerator.skipDescendants() }
                 if enumerator.level == 1 {
                     lastTopLevel = tildePath(url, home: home)
+                    if !excludedPaths.contains(url.standardizedFileURL.path) { onEvent(.enteringFolder(url.standardizedFileURL)) }
                     progress(ScanProgress(fraction: -1, message: "\(lastTopLevel) 살펴보는 중 · 파일 \(count.formatted())개 확인 · 큰 파일 \(files.count)개"))
                 }
                 continue
@@ -92,13 +110,25 @@ public struct LargeFileScanner: Sendable {
             guard v.isRegularFile == true, v.isSymbolicLink != true else { continue }
             let size = Int64(SizeCalculator.fileSize(v))
             guard size >= minimumSize else { continue }
-            files.append(LargeFile(id: tildePath(url, home: home), path: url.path, name: url.lastPathComponent,
-                                   size: size, modified: v.contentModificationDate))
+            let file = LargeFile(id: tildePath(url, home: home), path: url.path, name: url.lastPathComponent,
+                                 size: size, modified: v.contentModificationDate)
+            files.append(file)
+            onEvent(.found(file))
         }
         files.sort { $0.size > $1.size }
         let unreadable = unreadableBox.urls.map { tildePath($0, home: home) }.sorted()
         return LargeFileScanResult(scannedAt: Date(), minimumSize: minimumSize, files: files, unreadable: unreadable)
     }
+}
+
+/// 큰 파일 스캔 중에 일어나는 일(화면 표시용)
+public enum LargeFileScanEvent: Sendable, Equatable {
+    /// 살펴볼 폴더 바로 아래의 폴더에 들어간다(빼는 폴더는 오지 않는다)
+    case enteringFolder(URL)
+    /// 기준보다 큰 파일을 찾았다
+    case found(LargeFile)
+    /// 지금까지 확인한 항목 수(250개마다). 오래 오지 않으면 스캔이 어딘가에서 기다리는 중이다.
+    case checked(Int)
 }
 
 final class UnreadableBox: @unchecked Sendable {
