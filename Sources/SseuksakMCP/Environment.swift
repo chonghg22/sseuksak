@@ -51,7 +51,7 @@ public enum ServerInfo {
     public static let name = "sseuksak"
     public static let title = "쓱싹 (Sseuksak)"
     /// 앱 번들에 넣을 때 VERSION 파일과 맞춘다.
-    public static let version = "0.1.0"
+    public static let version = "0.1.1"
 }
 
 /// 같은 사용자의 프로세스 실행 파일 경로로 실행 중인 앱을 찾는다(AppKit 없이).
