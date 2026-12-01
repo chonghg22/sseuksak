@@ -131,7 +131,10 @@ final class LargeFilesModel {
         }
     }
 
-    var rootDisplay: String { tildePath(root, home: Services.locations.home) }
+    var rootDisplay: String {
+        let path = tildePath(root, home: Services.locations.home)
+        return path == "~" ? "홈 폴더" : path
+    }
     var currentFolderDisplay: String {
         currentFolder.map { tildePath($0, home: Services.locations.home) } ?? rootDisplay
     }

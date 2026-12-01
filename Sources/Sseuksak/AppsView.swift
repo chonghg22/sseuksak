@@ -17,11 +17,13 @@ struct AppsView: View {
                     .disabled(model.isRemoving)
                     .help("앱 목록 새로 고침 (⌘R)")
             }
-            HStack(alignment: .top, spacing: 20) {
-                AppListPanel()
-                    .frame(width: 270)
-                detail
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            GeometryReader { geo in
+                HStack(alignment: .top, spacing: geo.size.width < 800 ? 16 : 20) {
+                    AppListPanel()
+                        .frame(width: geo.size.width < 800 ? 240 : 290)
+                    detail
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                }
             }
         }
         .mainContainer(maxWidth: 1280)
@@ -216,6 +218,15 @@ private struct AppDetail: View {
         }
     }
 
+    private func finderButton(iconOnly: Bool) -> some View {
+        Button { SystemActions.revealInFinder([app.url]) } label: {
+            if iconOnly { Image(systemName: "folder") } else { Label("Finder에서 보기", systemImage: "folder") }
+        }
+        .buttonStyle(GhostButtonStyle(height: 40))
+        .help("Finder에서 보기")
+        .accessibilityLabel("Finder에서 보기")
+    }
+
     private func refreshRunning() {
         isRunning = SystemActions.isRunning(bundleIdentifier: app.bundleIdentifier)
     }
@@ -234,8 +245,10 @@ private struct AppDetail: View {
                     .frame(width: 84, height: 84)
             }
             .accessibilityHidden(true)
+            .frame(width: 84, height: 84)
             VStack(alignment: .leading, spacing: 5) {
                 Text(app.name).font(.system(size: 22, weight: .heavy)).tracking(-0.4).foregroundStyle(P.text).lineLimit(1)
+                    .minimumScaleFactor(0.75)
                 Text([app.version.map { "버전 \($0)" }, app.bundleIdentifier].compactMap { $0 }.joined(separator: " · "))
                     .font(F.rowSubtitle)
                     .foregroundStyle(P.textSecondary)
@@ -248,8 +261,8 @@ private struct AppDetail: View {
             VStack(alignment: .trailing, spacing: 2) {
                 Text("모두 합쳐").font(F.caption).foregroundStyle(P.textSecondary)
                 if let plan = model.plan {
-                    CountingBytes(bytes: Double(plan.totalSize), numberFont: .system(size: 34, weight: .heavy).monospacedDigit(),
-                                  unitFont: .system(size: 15, weight: .bold), tracking: -1.2)
+                    CountingBytes(bytes: Double(plan.totalSize), numberFont: .system(size: 30, weight: .heavy).monospacedDigit(),
+                                  unitFont: .system(size: 14, weight: .bold), tracking: -1)
                         .motion(Theme.Motion.reveal, value: plan.totalSize)
                 } else {
                     Spinner(size: 16).frame(height: 40)
@@ -271,8 +284,10 @@ private struct AppDetail: View {
                     .motion(Theme.Motion.spring, value: model.selectedSize)
             }
             Spacer(minLength: 8)
-            Button { SystemActions.revealInFinder([app.url]) } label: { Label("Finder에서 보기", systemImage: "folder") }
-                .buttonStyle(GhostButtonStyle(height: 40))
+            ViewThatFits(in: .horizontal) {
+                finderButton(iconOnly: false)
+                finderButton(iconOnly: true)
+            }
             Button {
                 refreshRunning()
                 if !isRunning { confirmRemove = true }

@@ -26,6 +26,8 @@ struct SmartScanView: View {
                 }
             }
         }
+        // 아주 높은 창에서는 위아래로 너무 비지 않게 가운데로 모은다
+        .frame(maxHeight: 860)
         .mainContainer()
         .onAppear {
             if LaunchOptions.autoScan, model.phase == .idle, model.result == nil { model.startScan() }
