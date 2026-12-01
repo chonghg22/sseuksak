@@ -10,6 +10,7 @@ struct SseuksakApp: App {
     @State private var largeFiles = LargeFilesModel()
     @State private var apps = AppsModel()
     @State private var disk = DiskModel()
+    @State private var aiConnect = AIConnectModel()
 
     var body: some Scene {
         Window(AppIdentity.displayName, id: "main") {
@@ -19,6 +20,7 @@ struct SseuksakApp: App {
                 .environment(largeFiles)
                 .environment(apps)
                 .environment(disk)
+                .environment(aiConnect)
                 .frame(minWidth: Theme.Size.windowMin.width, minHeight: Theme.Size.windowMin.height)
                 .preferredColorScheme(.dark)
         }
@@ -46,6 +48,7 @@ struct SseuksakApp: App {
         case .smartScan: return "다시 스캔"
         case .largeFiles: return "큰 파일 다시 찾기"
         case .apps: return "앱 목록 새로 고침"
+        case .aiConnect: return "연결 상태 새로 고침"
         }
     }
 
@@ -61,6 +64,8 @@ struct SseuksakApp: App {
         case .apps:
             guard !apps.isRemoving else { return }
             apps.reload()
+        case .aiConnect:
+            aiConnect.refresh()
         }
     }
 }
@@ -116,7 +121,7 @@ struct FolderTrasher: Trasher {
 
 /// 화면 확인용 실행 인자. 모두 읽기 전용이거나 가짜 홈 안에서만 동작한다.
 ///
-/// - `-initialSection smartScan|largeFiles|apps`
+/// - `-initialSection smartScan|largeFiles|apps|aiConnect`
 /// - `-autoScan YES`: 화면을 열면 바로 스캔(읽기만)
 /// - `-selectApp <앱 이름>`, `-expand all|developerCaches,…`, `-largeFilesFolder ~/폴더`
 /// - `-windowSize 1120x720`: 창 크기

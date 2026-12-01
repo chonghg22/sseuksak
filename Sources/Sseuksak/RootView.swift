@@ -9,12 +9,14 @@ enum SidebarSection: String, Hashable, CaseIterable {
     case smartScan
     case largeFiles
     case apps
+    case aiConnect
 
     var title: String {
         switch self {
         case .smartScan: return "스마트 스캔"
         case .largeFiles: return "큰 파일 찾기"
         case .apps: return "앱 제거"
+        case .aiConnect: return "AI 연결"
         }
     }
 
@@ -23,6 +25,7 @@ enum SidebarSection: String, Hashable, CaseIterable {
         case .smartScan: return "sparkles"
         case .largeFiles: return "magnifyingglass"
         case .apps: return "square.grid.2x2"
+        case .aiConnect: return "link"
         }
     }
 }
@@ -40,6 +43,7 @@ struct RootView: View {
                 case .smartScan: SmartScanView().transition(.opacity)
                 case .largeFiles: LargeFilesView().transition(.opacity)
                 case .apps: AppsView().transition(.opacity)
+                case .aiConnect: AIConnectView().transition(.opacity)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -78,6 +82,8 @@ struct Sidebar: View {
             sectionLabel("찾기").padding(.top, 16)
             NavItem(section: .largeFiles)
             NavItem(section: .apps)
+            sectionLabel("연결").padding(.top, 16)
+            NavItem(section: .aiConnect)
             Spacer(minLength: 16)
             DiskCard()
         }
@@ -159,7 +165,7 @@ private struct NavItem: View {
             }
         case .largeFiles:
             if largeFiles.isScanning { Spinner(size: 11) }
-        case .apps:
+        case .apps, .aiConnect:
             EmptyView()
         }
     }
