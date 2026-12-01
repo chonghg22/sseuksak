@@ -7,6 +7,7 @@ let package = Package(
     products: [
         .executable(name: "Sseuksak", targets: ["Sseuksak"]),
         .executable(name: "sseuksak-scan", targets: ["sseuksak-scan"]),
+        .executable(name: "sseuksak-mcp", targets: ["sseuksak-mcp"]),
         .library(name: "SseuksakCore", targets: ["SseuksakCore"]),
     ],
     targets: [
@@ -16,6 +17,11 @@ let package = Package(
         .executableTarget(name: "Sseuksak", dependencies: ["SseuksakCore"]),
         // 읽기 전용 스캔 명령(확인 · 디버그용). 아무것도 지우지 않는다.
         .executableTarget(name: "sseuksak-scan", dependencies: ["SseuksakCore"]),
+        // MCP 서버 코어(JSON-RPC · 도구 · 확인 토큰). Foundation과 Core만 쓴다(외부 의존성 없음).
+        .target(name: "SseuksakMCP", dependencies: ["SseuksakCore"]),
+        // MCP 서버 실행 파일(stdio). AI 앱이 자식 프로세스로 띄운다.
+        .executableTarget(name: "sseuksak-mcp", dependencies: ["SseuksakCore", "SseuksakMCP"]),
         .testTarget(name: "SseuksakCoreTests", dependencies: ["SseuksakCore"]),
+        .testTarget(name: "SseuksakMCPTests", dependencies: ["SseuksakCore", "SseuksakMCP"]),
     ]
 )
