@@ -69,6 +69,7 @@ curl -fsSL https://raw.githubusercontent.com/chonghg22/sseuksak/main/install.sh 
 - 폴더 이름이 앱 이름과 똑같은 Application Support · Logs 폴더는 "이름 일치"로 보여 주되 기본으로 고르지 않는다.
 - 실행 중인 앱은 먼저 종료하라고 알리고, 종료할 때까지 제거 버튼을 막는다.
 - 앱과 관련 파일은 모두 휴지통으로 옮긴다(되돌릴 수 있다).
+- 앱을 옮긴 뒤 Launchpad · Dock에 그 앱의 칸(물음표 아이콘)이 남으면 그 칸만 지우고 Dock을 한 번 다시 띄운다(Dock이 잠깐 사라졌다 나타난다). 같은 앱이 휴지통 밖 다른 곳에 있으면 건드리지 않고, Launchpad 배치는 초기화하지 않는다. Launchpad가 없는 macOS에서는 건너뛴다.
 
 ## 안전 규칙
 
@@ -102,43 +103,47 @@ curl -fsSL https://raw.githubusercontent.com/chonghg22/sseuksak/main/install.sh 
 
 Claude Desktop · Claude Code · Cursor 같은 AI 앱에 쓱싹을 [MCP](https://modelcontextprotocol.io) 서버로 연결하면, AI가 "지금 뭘 비울 수 있어?", "큰 파일 찾아 줘", "이 앱 지우면 뭐가 같이 지워져?"에 쓱싹의 스캔으로 답한다. 정리는 AI가 보여 준 미리보기에 사용자가 동의하고, **이 맥 화면에 뜬 확인 창에서 직접 누른 것만** 한다.
 
-서버는 앱 번들 안의 명령줄 도우미 `쓱싹.app/Contents/MacOS/sseuksak-mcp`다(stdio 전송). 설치 스크립트가 `~/.local/bin/sseuksak-mcp` 링크를 만들어 두므로 설정에 한글 경로를 쓰지 않아도 된다. 앱의 **AI 연결** 화면(사이드바)에서 도우미 · 링크 상태를 보고, 앱별 설정을 복사하고, 링크가 없으면 만들 수 있다.
+서버는 앱 번들 안의 명령줄 도우미 `쓱싹.app/Contents/MacOS/sseuksak-mcp`다(stdio 전송).
 
-AI 앱의 설정 파일에는 **절대 경로**를 쓴다. 아래의 `<홈>`은 홈 폴더의 절대 경로(`echo $HOME`)로 바꾼다. 앱의 AI 연결 화면에서 복사하면 채워져 있다.
+### 연결하기: 버튼 한 번
 
-### Claude Desktop
+앱의 **AI 연결** 화면(사이드바)을 열면 앱마다 상태가 보인다: **연결됨** / **연결 안 됨** / **앱이 설치돼 있지 않음**(설정을 읽을 수 없거나 같은 이름의 다른 항목이 있으면 그것도 알린다). 화면을 열 때와 **새로 고침**을 누를 때 실제 설정을 읽기만 한다.
 
-Settings › Developer › Edit Config로 여는 `~/Library/Application Support/Claude/claude_desktop_config.json`에 넣고 Claude Desktop을 다시 켠다.
+**연결**을 누르면 그 앱의 설정에 쓱싹을 등록하고 무엇을 했는지 한 줄로 알린다(백업 파일 이름 포함). `~/.local/bin/sseuksak-mcp` 링크가 없으면 먼저 만든다. 설정에 들어가는 경로는 이 맥의 홈 폴더로 자동으로 채워진다. **연결 해제**는 쓱싹이 넣은 항목(명령이 쓱싹 도우미를 가리키는 것)만 뺀다.
+
+| 앱 | 연결 방법 | 적용 |
+| --- | --- | --- |
+| Claude Desktop | `~/Library/Application Support/Claude/claude_desktop_config.json`의 `mcpServers`에 병합 | Claude를 완전히 종료하고 다시 켜야 한다. 화면의 **다시 켜기**를 누르면 정상 종료 후 다시 연다(누를 때만) |
+| Claude Code | `claude mcp add --scope user sseuksak -- <도우미>`를 실행(설정 파일을 직접 고치지 않는다). `claude`는 `~/.local/bin` · Homebrew · npm 등 흔한 설치 위치에서 찾는다 | 새로 여는 Claude Code부터 |
+| Cursor | `~/.cursor/mcp.json`의 `mcpServers`에 `type: "stdio"` 항목으로 병합 | Cursor를 다시 켜면 |
+
+남의 앱 설정을 고치므로 이렇게 한다.
+
+- 버튼을 눌렀을 때만 쓴다. 쓰기 전에 같은 폴더에 `<파일>.sseuksak-backup-<시각>` 백업을 남기고, 임시 파일에 쓴 뒤 바꿔치기한다(중간에 끊겨도 원본이 깨지지 않는다).
+- 다른 키 · 다른 서버 항목 · 키 순서 · 파일 권한을 그대로 둔다. 설정 파일이 링크면 링크는 두고 가리키는 파일을 고친다.
+- 파일이 없으면 새로 만들고 비어 있으면 채운다. **JSON으로 읽히지 않으면 손대지 않고** 이유를 알린다.
+- 같은 이름(`sseuksak`)의 항목이 다른 것을 가리키면 바꾸기 전에 무엇이 바뀌는지 묻는다.
+
+### 직접 설정하기
+
+카드마다 접혀 있는 **직접 설정하기**에 넣을 내용과 복사 버튼이 있다(경로는 이 맥에 맞게 채워져 있다). `claude` 명령을 찾지 못했거나 설정 파일이 깨져 있을 때, 그 밖의 MCP 앱에 넣을 때 쓴다. 설치 스크립트도 `~/.local/bin/sseuksak-mcp` 링크를 만들어 두므로 설정에 한글 경로를 쓰지 않아도 된다. 손으로 넣을 때는 `<홈>`을 홈 폴더의 절대 경로(`echo $HOME`)로 바꾼다.
 
 ```json
 {
   "mcpServers": {
     "sseuksak": {
-      "command": "<홈>/.local/bin/sseuksak-mcp"
+      "command": "<홈>/.local/bin/sseuksak-mcp",
+      "args": []
     }
   }
 }
 ```
 
-### Claude Code
-
 ```sh
 claude mcp add --scope user sseuksak -- ~/.local/bin/sseuksak-mcp
 ```
 
-`--scope user`는 모든 프로젝트에서 쓴다는 뜻이다(빼면 지금 프로젝트에만). 셸이 `~`를 풀어 준다.
-
-### Cursor · 그 밖의 앱
-
-Cursor는 `~/.cursor/mcp.json`(프로젝트에만 쓰려면 `.cursor/mcp.json`)에 Claude Desktop과 같은 내용을 넣는다. 그 밖의 앱은 stdio 방식 서버로 등록한다. 인자 · 환경변수는 필요 없다.
-
-```json
-{
-  "type": "stdio",
-  "command": "<홈>/.local/bin/sseuksak-mcp",
-  "args": []
-}
-```
+Cursor · 그 밖의 앱은 stdio 서버로 넣는다(Cursor는 항목에 `"type": "stdio"`). 인자 · 환경변수는 필요 없다.
 
 ### 도구
 
@@ -182,6 +187,7 @@ AI가 사람 대신 파일을 지우는 통로이므로, 프롬프트 주입에 
 - 셸을 쓸 수 있는 AI(예: Claude Code)는 쓱싹을 거치지 않고도 파일을 지울 수 있다. 쓱싹의 안전장치는 쓱싹을 통한 정리에만 적용된다.
 - AI 앱이 응답을 기다리는 시간보다 확인 · 정리가 오래 걸리면, 정리는 끝나도 AI 앱이 결과를 받지 못할 수 있다.
 - 스캔 결과는 서버 프로세스 안에만 있으므로 AI 앱이 서버를 다시 띄우면 다시 스캔해야 한다.
+- 연결 버튼은 기본 설정 위치만 다룬다. Claude Code를 `CLAUDE_CONFIG_DIR`로 다른 설정 폴더에서 쓰거나 프로젝트 범위(`.mcp.json`) · Cursor 프로젝트 설정(`.cursor/mcp.json`)에 넣으려면 직접 설정하기를 쓴다.
 
 ## 권한
 
@@ -226,9 +232,11 @@ Sources/SseuksakCore   스캔 · 삭제 로직(Foundation만, UI 없음). 결과
 Sources/Sseuksak       SwiftUI 앱
 Sources/sseuksak-scan  읽기 전용 스캔 명령
 Sources/SseuksakMCP    MCP 서버 코어(JSON-RPC · 도구 · 확인 토큰 · 확인 창). Foundation과 Core만
+Sources/SseuksakConnect AI 앱 설정에 쓱싹을 넣고 빼는 일(설정 파일 병합 · claude 명령). Foundation만
 Sources/sseuksak-mcp   MCP 서버 실행 파일(stdio)
 Tests/SseuksakCoreTests  Core 시험(Swift Testing)
 Tests/SseuksakMCPTests   MCP 서버 시험(가짜 홈 · 가짜 확인자)
+Tests/SseuksakConnectTests  연결 · 해제 시험(가짜 홈 · 가짜 claude)
 scripts/build-app.sh   앱 번들 만들기(--universal: arm64 + x86_64)
 scripts/release.sh     릴리스 zip · sha256 만들기(--upload: GitHub 릴리스)
 install.sh             한 줄 설치 · 제거 스크립트
@@ -251,6 +259,6 @@ Sseuksak ("swish") is a small native macOS cleaner with a Korean UI: it finds an
 - Install: `curl -fsSL https://raw.githubusercontent.com/chonghg22/sseuksak/main/install.sh | bash` (installs to `/Applications`, or `~/Applications` if not writable; set `SSEUKSAK_INSTALL_DIR` to override). Uninstall: append `-s -- --uninstall`.
 - macOS 14+, universal binary (Apple Silicon and Intel). The app is ad-hoc signed and **not notarized**, so a zip downloaded through a browser will be blocked by Gatekeeper; the install script avoids that.
 - **Early version. It deletes files — use at your own risk.** Junk is deleted only inside cache/log/Trash folders; user files and apps are only moved to the Trash. Every path is re-checked before removal (no symlinked roots, no crossing into other volumes, protected folders refused).
-- AI apps (Claude Desktop, Claude Code, Cursor, …) can use Sseuksak as an MCP server: `~/.local/bin/sseuksak-mcp` (stdio; the install script creates this link), e.g. `claude mcp add --scope user sseuksak -- ~/.local/bin/sseuksak-mcp`. Read-only tools scan junk, large files and apps; removal tools accept only IDs from the server's own scan results (never paths), return a preview and a single-use confirm token first, and remove nothing unless the user clicks the button in a macOS confirmation dialog shown by the server. See "AI 연결(MCP)" above for config examples and the safety model.
+- AI apps (Claude Desktop, Claude Code, Cursor, …) can use Sseuksak as an MCP server: `~/.local/bin/sseuksak-mcp` (stdio; the install script creates this link), e.g. `claude mcp add --scope user sseuksak -- ~/.local/bin/sseuksak-mcp`. Read-only tools scan junk, large files and apps; removal tools accept only IDs from the server's own scan results (never paths), return a preview and a single-use confirm token first, and remove nothing unless the user clicks the button in a macOS confirmation dialog shown by the server. The app's AI 연결 screen connects Claude Desktop, Claude Code and Cursor with one button (backs up the config first, merges only its own entry, and `claude mcp add` for Claude Code). See "AI 연결(MCP)" above for details and the safety model.
 - Build from source with just the Command Line Tools: `scripts/build-app.sh`, tests with `swift test`.
 - License: MIT.
