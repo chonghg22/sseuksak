@@ -202,12 +202,13 @@ sseuksak_install_main() {
         return 0
     fi
     say ""
-    say "AI 앱에 연결하려면(MCP) 쓰는 앱에 직접 등록하세요. 이 스크립트는 AI 앱 설정을 바꾸지 않습니다."
+    say "AI 앱에 연결하려면(MCP) 쓱싹 앱의 'AI 연결' 화면에서 앱마다 '연결'을 누르세요. 이 스크립트는 AI 앱 설정을 바꾸지 않습니다."
+    say "직접 등록하려면:"
     say "  Claude Code:    claude mcp add --scope user sseuksak -- \"$command_path\""
     say "  Claude Desktop: ~/Library/Application Support/Claude/claude_desktop_config.json"
     say "  Cursor:         ~/.cursor/mcp.json"
     say "                  {\"mcpServers\": {\"sseuksak\": {\"command\": \"$command_path\"}}}"
-    say "  설정 복사 · 설명: 쓱싹 앱의 'AI 연결' 화면"
+    say "  자세한 설명: 쓱싹 앱의 'AI 연결' 화면 › 직접 설정하기"
 }
 
 sseuksak_install_main "$@"
