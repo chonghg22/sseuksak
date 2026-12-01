@@ -1,5 +1,6 @@
 #!/bin/bash
 # 쓱싹 앱 번들을 만든다: 릴리스 빌드 → dist/쓱싹.app (Info.plist · 아이콘 · ad-hoc 서명)
+# 번들 안에 MCP 서버 도우미(Contents/MacOS/sseuksak-mcp)도 넣는다.
 #
 # 사용: scripts/build-app.sh [--universal] [--out <폴더>]
 #   --universal  arm64와 x86_64를 따로 빌드해 lipo로 합친다(Xcode 없이 Command Line Tools로 된다)
@@ -24,6 +25,8 @@ cd "$ROOT"
 
 APP_NAME="쓱싹"
 EXECUTABLE="Sseuksak"
+# AI 앱이 띄우는 MCP 서버(명령줄 도우미). 앱과 같은 폴더에 둔다.
+HELPER="sseuksak-mcp"
 BUNDLE_ID="io.github.sseuksak"
 VERSION="$(tr -d '[:space:]' < "$ROOT/VERSION")"
 BUILD_NUMBER="$(git -C "$ROOT" rev-list --count HEAD 2>/dev/null || echo 1)"
@@ -36,25 +39,45 @@ APP="$DIST/$APP_NAME.app"
 WORK="$ROOT/.build/app-bundle"
 
 BINARY="$WORK/$EXECUTABLE"
+HELPER_BINARY="$WORK/$HELPER"
 rm -rf "$WORK"
 mkdir -p "$WORK"
 if [[ $UNIVERSAL == 1 ]]; then
     SLICES=()
+    HELPER_SLICES=()
     for arch in arm64 x86_64; do
         echo "▶ 릴리스 빌드($arch)"
         # 아키텍처마다 빌드 폴더를 따로 둔다(기본 .build와 섞이지 않게)
         scratch="$ROOT/.build/universal-$arch"
         swift build -c release --product "$EXECUTABLE" --triple "$arch-apple-macosx14.0" --scratch-path "$scratch"
-        SLICES+=("$(swift build -c release --triple "$arch-apple-macosx14.0" --scratch-path "$scratch" --show-bin-path)/$EXECUTABLE")
+        swift build -c release --product "$HELPER" --triple "$arch-apple-macosx14.0" --scratch-path "$scratch"
+        bin="$(swift build -c release --triple "$arch-apple-macosx14.0" --scratch-path "$scratch" --show-bin-path)"
+        SLICES+=("$bin/$EXECUTABLE")
+        HELPER_SLICES+=("$bin/$HELPER")
     done
     echo "▶ 범용 바이너리로 합치기"
     lipo -create -output "$BINARY" "${SLICES[@]}"
+    lipo -create -output "$HELPER_BINARY" "${HELPER_SLICES[@]}"
 else
     echo "▶ 릴리스 빌드"
     swift build -c release --product "$EXECUTABLE"
+    swift build -c release --product "$HELPER"
     cp "$(swift build -c release --show-bin-path)/$EXECUTABLE" "$BINARY"
+    cp "$(swift build -c release --show-bin-path)/$HELPER" "$HELPER_BINARY"
 fi
-echo "  아키텍처: $(lipo -archs "$BINARY")"
+echo "  아키텍처: 앱 $(lipo -archs "$BINARY") · 도우미 $(lipo -archs "$HELPER_BINARY")"
+
+# 도우미 버전이 VERSION과 같은지(서버가 AI 앱에 알리는 버전)
+HELPER_VERSION="$("$HELPER_BINARY" --version)"
+if [[ "$HELPER_VERSION" != "$VERSION" ]]; then
+    echo "✖ $HELPER 버전($HELPER_VERSION)이 VERSION($VERSION)과 다릅니다. Sources/SseuksakMCP/Environment.swift의 ServerInfo.version을 맞추세요." >&2
+    exit 1
+fi
+# 릴리스 도우미에는 시험용 장치(가짜 홈 · 확인 창 건너뛰기)가 없어야 한다
+if strings "$HELPER_BINARY" | grep -q "SSEUKSAK_MCP_DEBUG"; then
+    echo "✖ $HELPER 에 디버그용 시험 장치가 들어 있습니다(릴리스 빌드가 아님)." >&2
+    exit 1
+fi
 
 echo "▶ 아이콘 만들기"
 mkdir -p "$WORK/AppIcon.iconset"
@@ -70,6 +93,7 @@ echo "▶ 번들 만들기: $APP"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/ko.lproj"
 cp "$BINARY" "$APP/Contents/MacOS/$EXECUTABLE"
+cp "$HELPER_BINARY" "$APP/Contents/MacOS/$HELPER"
 cp "$WORK/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
@@ -106,6 +130,8 @@ cat > "$APP/Contents/Resources/ko.lproj/InfoPlist.strings" <<STRINGS
 STRINGS
 
 echo "▶ ad-hoc 서명"
+# 안쪽 실행 파일(도우미)을 먼저 서명하고 번들을 서명한다
+codesign --force --sign - --identifier "$BUNDLE_ID.mcp" "$APP/Contents/MacOS/$HELPER"
 codesign --force --sign - --identifier "$BUNDLE_ID" "$APP"
 codesign --verify --strict "$APP"
 

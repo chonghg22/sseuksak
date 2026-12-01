@@ -6,6 +6,8 @@
 #
 # 하는 일: GitHub 최신 릴리스의 Sseuksak.zip을 받아 sha256을 확인하고 /Applications에 설치한다.
 # /Applications에 쓸 수 없으면 ~/Applications에 설치한다. sudo는 쓰지 않는다.
+# AI 앱 연결용 MCP 도우미 링크 ~/.local/bin/sseuksak-mcp 를 만든다(폴더가 없으면 만든다).
+# 셸 설정 파일과 AI 앱의 설정 파일은 건드리지 않는다. 연결 방법은 설치가 끝나면 안내한다.
 #
 # 환경변수
 #   SSEUKSAK_INSTALL_DIR       설치할 폴더(기본: /Applications, 쓸 수 없으면 ~/Applications)
@@ -21,6 +23,9 @@ sseuksak_install_main() {
     local EXECUTABLE="Sseuksak"
     local BUNDLE_ID="io.github.sseuksak"
     local ASSET="Sseuksak.zip"
+    local HELPER="sseuksak-mcp"
+    local LINK_DIR="$HOME/.local/bin"
+    local LINK="$LINK_DIR/$HELPER"
     local MIN_MACOS=14
     local BASE_URL="${SSEUKSAK_RELEASE_BASE_URL:-https://github.com/$REPO/releases/latest/download}"
     BASE_URL="${BASE_URL%/}"
@@ -63,6 +68,38 @@ sseuksak_install_main() {
         [[ -n "$(lsof -t -- "$exe" 2>/dev/null || true)" ]]
     }
 
+    # MCP 도우미 링크를 만든다. 이미 있는 것이 우리 링크(쓱싹 앱의 도우미를 가리킴)가 아니면 건드리지 않는다.
+    # 성공하면 0, 링크를 만들지 못하면 1
+    link_helper() {
+        local helper="$1/Contents/MacOS/$HELPER"
+        [[ -x "$helper" ]] || return 1
+        if [[ -L "$LINK" ]]; then
+            local current
+            current="$(readlink "$LINK")"
+            [[ "$current" == "$helper" ]] && return 0
+            if [[ "$current" == */"$APP_NAME"/Contents/MacOS/"$HELPER" ]]; then
+                rm -f -- "$LINK"   # 예전 위치의 쓱싹을 가리키던 우리 링크
+            else
+                say "⚠ $LINK 이(가) 다른 곳($current)을 가리켜 그대로 두었습니다."
+                return 1
+            fi
+        elif [[ -e "$LINK" ]]; then
+            say "⚠ $LINK 에 다른 파일이 있어 링크를 만들지 않았습니다."
+            return 1
+        fi
+        mkdir -p -- "$LINK_DIR" 2>/dev/null || { say "⚠ $LINK_DIR 을(를) 만들 수 없어 링크를 만들지 않았습니다."; return 1; }
+        ln -s -- "$helper" "$LINK" 2>/dev/null || { say "⚠ $LINK 링크를 만들지 못했습니다."; return 1; }
+        return 0
+    }
+    # 링크가 이 앱의 도우미를 가리킬 때만 지운다
+    unlink_helper() {
+        local helper="$1/Contents/MacOS/$HELPER"
+        if [[ -L "$LINK" && "$(readlink "$LINK")" == "$helper" ]]; then
+            rm -f -- "$LINK"
+            say "✔ 지웠습니다: $LINK"
+        fi
+    }
+
     # 설치 위치
     local dir
     if [[ -n "${SSEUKSAK_INSTALL_DIR:-}" ]]; then
@@ -82,9 +119,13 @@ sseuksak_install_main() {
         fi
         local found=0 app
         for app in "${candidates[@]}"; do
-            [[ -e "$app" ]] || continue
+            if [[ ! -e "$app" ]]; then
+                unlink_helper "$app"   # 앱은 이미 없고 링크만 남은 경우
+                continue
+            fi
             is_sseuksak "$app" || die "$app 은(는) 쓱싹이 아닙니다(번들 ID가 다름). 지우지 않았습니다."
             is_running "$app" && die "쓱싹이 실행 중입니다. 앱을 종료한 뒤 다시 실행해 주세요."
+            unlink_helper "$app"
             rm -rf -- "${app:?}"
             say "✔ 지웠습니다: $app"
             found=1
@@ -103,6 +144,7 @@ sseuksak_install_main() {
 
     mkdir -p -- "$dir" || die "설치 폴더를 만들 수 없습니다: $dir"
     [[ -w "$dir" ]] || die "설치 폴더에 쓸 수 없습니다: $dir"
+    dir="$(cd "$dir" && pwd)"   # 링크가 절대 경로를 가리키게
     local dest="$dir/$APP_NAME"
     if [[ -e "$dest" ]]; then
         is_sseuksak "$dest" || die "$dest 에 쓱싹이 아닌 앱이 있습니다. 직접 확인해 주세요."
@@ -148,6 +190,24 @@ sseuksak_install_main() {
 
     say "✔ 쓱싹 $version 을(를) 설치했습니다: $dest"
     say "  열기: open \"$dest\""
+
+    # AI 앱 연결(MCP)
+    local command_path
+    if link_helper "$dest"; then
+        command_path="$LINK"
+        say "✔ MCP 도우미 링크: $LINK"
+    elif [[ -x "$dest/Contents/MacOS/$HELPER" ]]; then
+        command_path="$dest/Contents/MacOS/$HELPER"
+    else
+        return 0
+    fi
+    say ""
+    say "AI 앱에 연결하려면(MCP) 쓰는 앱에 직접 등록하세요. 이 스크립트는 AI 앱 설정을 바꾸지 않습니다."
+    say "  Claude Code:    claude mcp add --scope user sseuksak -- \"$command_path\""
+    say "  Claude Desktop: ~/Library/Application Support/Claude/claude_desktop_config.json"
+    say "  Cursor:         ~/.cursor/mcp.json"
+    say "                  {\"mcpServers\": {\"sseuksak\": {\"command\": \"$command_path\"}}}"
+    say "  설정 복사 · 설명: 쓱싹 앱의 'AI 연결' 화면"
 }
 
 sseuksak_install_main "$@"

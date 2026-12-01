@@ -1,5 +1,5 @@
 #!/bin/bash
-# 릴리스 파일을 만든다: 범용(arm64 + x86_64) 앱 번들 → ad-hoc 서명 → zip → sha256
+# 릴리스 파일을 만든다: 범용(arm64 + x86_64) 앱 번들(MCP 도우미 포함) → ad-hoc 서명 → zip → sha256
 #
 # 사용: scripts/release.sh <버전> [--upload]
 #   <버전>    VERSION 파일과 같아야 한다(예: 0.1.0). 앱의 CFBundleShortVersionString, git 태그 v<버전>과 맞춘다.
@@ -45,8 +45,14 @@ PLIST_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' 
 [[ "$PLIST_VERSION" == "$VERSION_ARG" ]] || die "Info.plist 버전($PLIST_VERSION)이 $VERSION_ARG와 다릅니다"
 ARCHS="$(lipo -archs "$APP/Contents/MacOS/Sseuksak")"
 [[ "$ARCHS" == *arm64* && "$ARCHS" == *x86_64* ]] || die "범용 바이너리가 아닙니다: $ARCHS"
+HELPER="$APP/Contents/MacOS/sseuksak-mcp"
+[[ -x "$HELPER" ]] || die "MCP 도우미가 없습니다: $HELPER"
+HELPER_ARCHS="$(lipo -archs "$HELPER")"
+[[ "$HELPER_ARCHS" == *arm64* && "$HELPER_ARCHS" == *x86_64* ]] || die "도우미가 범용 바이너리가 아닙니다: $HELPER_ARCHS"
+[[ "$("$HELPER" --version)" == "$VERSION_ARG" ]] || die "도우미 버전이 $VERSION_ARG와 다릅니다"
+codesign --verify --strict "$HELPER"
 codesign --verify --strict "$APP"
-echo "  버전 $PLIST_VERSION · 아키텍처 $ARCHS · 서명 확인"
+echo "  버전 $PLIST_VERSION · 아키텍처 앱 $ARCHS · 도우미 $HELPER_ARCHS · 서명 확인"
 
 echo "▶ zip · sha256"
 (cd "$OUT" && ditto -c -k --keepParent "쓱싹.app" "Sseuksak.zip")
