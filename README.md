@@ -1,6 +1,6 @@
 # 쓱싹 (Sseuksak)
 
-macOS용 작은 청소 앱. 캐시 · 로그 · 휴지통 같은 정크를 찾아 지우고, 큰 파일을 찾고, 앱을 관련 파일과 함께 제거한다(한국어 화면).
+macOS용 작은 청소 앱. 캐시 · 로그 · 휴지통 같은 정크를 찾아 지우고, 큰 파일을 찾고, 앱을 관련 파일과 함께 제거한다(한국어 화면, 어두운 모드 고정). Claude · Cursor 같은 AI 앱에 MCP로 연결해 대화로 스캔 · 정리할 수도 있다.
 
 SwiftUI 네이티브 앱이다. 네트워크 통신 · 분석 · 자동 업데이트 · 텔레메트리가 없고, sudo · 관리자 권한을 쓰지 않는다.
 
@@ -15,6 +15,7 @@ curl -fsSL https://raw.githubusercontent.com/chonghg22/sseuksak/main/install.sh 
 - GitHub 최신 릴리스의 `Sseuksak.zip`을 받아 sha256을 확인한 뒤 `/Applications/쓱싹.app`에 설치한다. `/Applications`에 쓸 수 없으면 `~/Applications`에 설치한다. sudo는 쓰지 않는다.
 - 이미 설치돼 있으면 새 버전으로 바꾼다(업데이트도 같은 명령). 쓱싹이 실행 중이면 종료하라고 알리고 멈춘다.
 - 설치 위치를 바꾸려면 `SSEUKSAK_INSTALL_DIR=~/Apps`처럼 환경변수를 준다.
+- AI 앱 연결용 도우미 링크 `~/.local/bin/sseuksak-mcp`를 만든다(폴더가 없으면 만든다). 그 자리에 다른 파일이 있으면 건드리지 않는다. 셸 설정 파일(`.zshrc` 등)과 AI 앱의 설정 파일은 바꾸지 않는다. 연결 방법은 설치가 끝나면 안내한다.
 - macOS 14 이상, Apple Silicon · Intel 모두(범용 앱).
 
 **공증받지 않은 앱이다.** ad-hoc 서명만 했기 때문에 릴리스 페이지에서 zip을 브라우저로 받아 열면 macOS(Gatekeeper)가 "확인되지 않은 개발자" 등으로 막는다. 그래서 위 설치 스크립트를 권한다(curl로 받은 파일은 격리 표시가 붙지 않는다). 브라우저로 받았다면 Finder에서 앱을 우클릭 › 열기로 한 번 허용하거나, 시스템 설정 › 개인정보 보호 및 보안에서 "그래도 열기"를 누른다.
@@ -27,7 +28,7 @@ curl -fsSL https://raw.githubusercontent.com/chonghg22/sseuksak/main/install.sh 
 curl -fsSL https://raw.githubusercontent.com/chonghg22/sseuksak/main/install.sh | bash -s -- --uninstall
 ```
 
-`/Applications`와 `~/Applications`의 쓱싹(번들 ID `io.github.sseuksak`인 것만)을 지운다. Finder에서 앱을 휴지통으로 옮겨도 된다. 설정 파일 `~/Library/Preferences/io.github.sseuksak.plist`가 남을 수 있다.
+`/Applications`와 `~/Applications`의 쓱싹(번들 ID `io.github.sseuksak`인 것만)을 지운다. `~/.local/bin/sseuksak-mcp` 링크는 그 쓱싹을 가리킬 때만 지운다. Finder에서 앱을 휴지통으로 옮겨도 된다. 설정 파일 `~/Library/Preferences/io.github.sseuksak.plist`가 남을 수 있다.
 
 ## 기능
 
@@ -85,7 +86,7 @@ curl -fsSL https://raw.githubusercontent.com/chonghg22/sseuksak/main/install.sh 
 5. **지우는 방식이 나뉜다.**
    - 캐시 · 로그 · 휴지통 비우기: 바로 삭제(공간 확보가 목적). 허용 루트는 캐시 · 로그 · 휴지통 폴더들뿐이다.
    - 큰 파일 · 앱 · 앱 관련 파일: 반드시 휴지통으로 이동(`FileManager.trashItem`). 허용 루트는 홈 폴더와 앱 폴더다.
-6. **정리 전에는 항상 확인 창을 띄운다**(무엇을, 얼마나). 휴지통 비우기도 마찬가지다.
+6. **정리 전에는 항상 확인 창을 띄운다**(무엇을, 얼마나). 휴지통 비우기도 마찬가지다. AI 연결로 정리할 때도 macOS 확인 창에서 사람이 눌러야 한다(아래 AI 연결 참고).
 7. **실패한 항목은 건너뛰고** 결과에 "건너뜀 n개"로 보여 준다(사유 포함).
 8. **권한이 없어 못 읽는 폴더는 조용히 건너뛰고**, 전체 디스크 접근 권한 설정을 여는 버튼을 보여 준다.
 
@@ -96,6 +97,91 @@ curl -fsSL https://raw.githubusercontent.com/chonghg22/sseuksak/main/install.sh 
 - 검사와 실제 삭제 사이의 아주 짧은 틈에 같은 사용자 권한의 다른 프로그램이 경로를 링크로 바꾸는 경우까지는 막지 못한다.
 - 큰 파일 · 앱 관련 파일은 스캔 뒤 같은 경로에 다른 파일이 생기면 그 파일을 휴지통으로 옮긴다(휴지통에서 되돌릴 수 있다).
 - 하드 링크가 걸린 파일은 지워도 다른 이름이 남아 있으면 공간이 생기지 않는다(확보 용량이 실제보다 크게 보일 수 있다).
+
+## AI 연결(MCP)
+
+Claude Desktop · Claude Code · Cursor 같은 AI 앱에 쓱싹을 [MCP](https://modelcontextprotocol.io) 서버로 연결하면, AI가 "지금 뭘 비울 수 있어?", "큰 파일 찾아 줘", "이 앱 지우면 뭐가 같이 지워져?"에 쓱싹의 스캔으로 답한다. 정리는 AI가 보여 준 미리보기에 사용자가 동의하고, **이 맥 화면에 뜬 확인 창에서 직접 누른 것만** 한다.
+
+서버는 앱 번들 안의 명령줄 도우미 `쓱싹.app/Contents/MacOS/sseuksak-mcp`다(stdio 전송). 설치 스크립트가 `~/.local/bin/sseuksak-mcp` 링크를 만들어 두므로 설정에 한글 경로를 쓰지 않아도 된다. 앱의 **AI 연결** 화면(사이드바)에서 도우미 · 링크 상태를 보고, 앱별 설정을 복사하고, 링크가 없으면 만들 수 있다.
+
+AI 앱의 설정 파일에는 **절대 경로**를 쓴다. 아래의 `<홈>`은 홈 폴더의 절대 경로(`echo $HOME`)로 바꾼다. 앱의 AI 연결 화면에서 복사하면 채워져 있다.
+
+### Claude Desktop
+
+Settings › Developer › Edit Config로 여는 `~/Library/Application Support/Claude/claude_desktop_config.json`에 넣고 Claude Desktop을 다시 켠다.
+
+```json
+{
+  "mcpServers": {
+    "sseuksak": {
+      "command": "<홈>/.local/bin/sseuksak-mcp"
+    }
+  }
+}
+```
+
+### Claude Code
+
+```sh
+claude mcp add --scope user sseuksak -- ~/.local/bin/sseuksak-mcp
+```
+
+`--scope user`는 모든 프로젝트에서 쓴다는 뜻이다(빼면 지금 프로젝트에만). 셸이 `~`를 풀어 준다.
+
+### Cursor · 그 밖의 앱
+
+Cursor는 `~/.cursor/mcp.json`(프로젝트에만 쓰려면 `.cursor/mcp.json`)에 Claude Desktop과 같은 내용을 넣는다. 그 밖의 앱은 stdio 방식 서버로 등록한다. 인자 · 환경변수는 필요 없다.
+
+```json
+{
+  "type": "stdio",
+  "command": "<홈>/.local/bin/sseuksak-mcp",
+  "args": []
+}
+```
+
+### 도구
+
+| 도구 | 하는 일 | 주요 인자 | 결과 |
+| --- | --- | --- | --- |
+| `get_disk_status` | 디스크 전체 · 사용 · 여유 | 없음 | 바이트와 읽기 쉬운 단위, 사용 비율 |
+| `scan_junk` | 정크 스캔(읽기만) | `category`, `limit`(기본 50) | `scan_id`, 분류별 합계, 항목(ID · 이름 · `~/…` 경로 · 용량 · 등급 · 기본 선택 · 잃는 것), 기본 선택 ID, 권한이 없어 건너뛴 곳 |
+| `find_large_files` | 큰 파일 찾기(읽기만) | `min_size_mb`(기본 100), `folder`(홈 안), `limit` | `scan_id`, 파일(ID · 이름 · 경로 · 용량 · 수정일), 전체 개수 · 합계 |
+| `list_apps` | 앱 목록(읽기만) | `query`, `sort`(name · size), `include_sizes`, `limit` | 이름 · 번들 ID · 버전 · 경로 · 용량 · 실행 중 여부 |
+| `get_app_removal_plan` | 앱 하나와 딸린 파일(읽기만) | `bundle_id` 또는 `name` | `plan_id`, 항목(종류 · 일치 방식 · 경로 · 용량 · 등급 · 기본 선택) |
+| `clean_junk` | 정크를 **바로 삭제** | `scan_id`, `item_ids`, `allow_caution`, `confirm_token` | 미리보기(+토큰) 또는 실행 결과(확보 용량, 건너뜀과 사유) |
+| `move_files_to_trash` | 큰 파일을 휴지통으로 | `scan_id`, `file_ids`, `confirm_token` | 〃 |
+| `uninstall_app` | 앱 · 딸린 파일을 휴지통으로 | `plan_id`, `item_ids`, `allow_caution`, `confirm_token` | 〃 · 실행 중인 앱은 거부 |
+
+결과는 구조화 결과(`structuredContent`, 도구마다 `outputSchema`)와 같은 내용의 JSON 글로 준다. 용량은 바이트와 읽기 쉬운 단위(10진, Finder와 같다)를 함께, 경로는 `~/…`로 준다. 목록이 길면 `limit`만큼 자르고 전체 개수를 알려 준다. 읽기 전용 도구에는 `readOnlyHint`, 지우는 도구에는 `destructiveHint` 주석을 단다.
+
+### 안전 모델
+
+AI가 사람 대신 파일을 지우는 통로이므로, 프롬프트 주입에 당한 AI가 불러도 사고가 나지 않게 막는다.
+
+1. **경로를 받지 않는다.** 지우는 도구는 이 서버 프로세스가 만든 스캔 결과(`scan_id` · `plan_id`)와 그 안의 항목 ID만 받는다. 항목 ID에는 스캔마다 다른 꼬리표가 붙어 다른 스캔의 ID는 거부한다. 결과는 메모리에만 두고 30분 뒤 버린다. 실제 삭제는 앱과 같은 `Cleaner` · `PathGuard`를 거친다(위 안전 규칙 그대로).
+2. **미리보기 → 실행 두 단계.** `confirm_token` 없이 부르면 아무것도 지우지 않고 미리보기(무엇을, 얼마나, 경고)와 토큰을 준다. 토큰은 한 번만 쓰이고 5분 뒤 끝나며 그 선택(결과 · 항목 · `allow_caution`)에 묶인다.
+3. **사람이 확인 창에서 눌러야 지운다.** 실행 직전에 서버가 직접 macOS 확인 창을 띄운다. 어떤 AI 앱(앱이 스스로 밝힌 이름)이 무엇을 얼마나 지우려는지 보여 주고, 기본 단추는 "취소", 40초 안에 누르지 않으면 취소다. 화면이 있는 로그인 세션이 아니면(SSH 등) 거부한다. 이 확인을 끄는 설정은 없다. 취소한 직후 10초 동안은 다시 묻지 않는다.
+4. **등급.** 기본은 "안전" 항목만. "주의" 항목(다시 내려받는 캐시, 휴지통 비우기, 이름만 같은 앱 폴더)은 `allow_caution: true`를 명시해야 하고 미리보기와 확인 창에 경고가 나온다. "안내만"(Docker)은 지울 수 없다.
+5. 서버가 AI 앱에 주는 지침(`instructions`): 지우기 전에 미리보기를 사용자에게 보여 주고 동의를 받을 것, 사용자가 명시적으로 원할 때만 주의 항목을 고를 것, 사용자가 취소하면 스스로 다시 시도하지 말 것.
+6. 릴리스 바이너리에는 시험용 장치(가짜 홈, 확인 창 건너뛰기)가 없다. 시험은 서버 코어에 가짜 홈 · 가짜 확인자를 넣어 돈다(`build-app.sh`가 릴리스 도우미에 시험 장치가 없는지 확인한다).
+
+### 권한
+
+- 도우미는 AI 앱이 자식 프로세스로 띄우므로 **그 AI 앱의 폴더 접근 권한을 따른다.** 휴지통 · Safari 캐시까지 보려면 그 AI 앱(예: Claude)에 전체 디스크 접근 권한을 준다. 없으면 그 폴더는 건너뛰고 결과의 `skipped_unreadable`에 적는다.
+- `find_large_files`가 데스크탑 · 문서 · 다운로드를 처음 읽을 때 macOS가 그 AI 앱에 접근을 허용할지 물을 수 있다.
+- 휴지통 이동은 시스템 휴지통 기능(`FileManager.trashItem`)을 쓴다. 공간은 휴지통을 비워야 확보된다.
+
+### 프로토콜
+
+외부 라이브러리 없이 JSON-RPC 2.0을 직접 구현했다(stdio, 한 줄에 메시지 하나, 표준 출력에는 프로토콜 메시지만, 기록은 표준 오류로). MCP 규격 2026-07-28(요청마다 `_meta`에 버전 · 클라이언트 정보를 싣는 방식, `server/discover`)과 그 이전 규격 2025-11-25 · 2025-06-18 · 2025-03-26 · 2024-11-05(`initialize`로 버전을 맞추는 방식, `ping`)을 함께 받는다. 도구 호출에 진행 토큰이 있으면 스캔 진행 알림을 보내고, `notifications/cancelled`를 받으면 스캔을 멈춘다.
+
+### 알려진 한계(AI 연결)
+
+- 확인 창에 보이는 AI 앱 이름은 그 앱이 스스로 밝힌 것이라 검증되지 않는다.
+- 셸을 쓸 수 있는 AI(예: Claude Code)는 쓱싹을 거치지 않고도 파일을 지울 수 있다. 쓱싹의 안전장치는 쓱싹을 통한 정리에만 적용된다.
+- AI 앱이 응답을 기다리는 시간보다 확인 · 정리가 오래 걸리면, 정리는 끝나도 AI 앱이 결과를 받지 못할 수 있다.
+- 스캔 결과는 서버 프로세스 안에만 있으므로 AI 앱이 서버를 다시 띄우면 다시 스캔해야 한다.
 
 ## 권한
 
@@ -113,8 +199,11 @@ cd sseuksak
 scripts/build-app.sh               # 이 맥의 아키텍처로 → dist/쓱싹.app (아이콘 · Info.plist · ad-hoc 서명)
 scripts/build-app.sh --universal   # arm64 + x86_64 범용
 open dist/쓱싹.app
-swift test                         # Core 시험(임시 폴더에서만)
+swift test                         # Core · MCP 서버 시험(임시 폴더에서만)
+swift build --product sseuksak-mcp # MCP 서버만
 ```
+
+앱 번들에는 MCP 도우미(`Contents/MacOS/sseuksak-mcp`)가 함께 들어간다.
 
 버전은 `VERSION` 파일 하나에서 정한다. 릴리스는 `scripts/release.sh <버전>`으로 범용 앱 → zip → sha256을 만들고, `--upload`를 붙이면 태그 `v<버전>`의 GitHub 릴리스를 만든다.
 
@@ -136,7 +225,10 @@ swift run sseuksak-scan junk --json     # 결과를 JSON으로
 Sources/SseuksakCore   스캔 · 삭제 로직(Foundation만, UI 없음). 결과 타입은 모두 Codable
 Sources/Sseuksak       SwiftUI 앱
 Sources/sseuksak-scan  읽기 전용 스캔 명령
+Sources/SseuksakMCP    MCP 서버 코어(JSON-RPC · 도구 · 확인 토큰 · 확인 창). Foundation과 Core만
+Sources/sseuksak-mcp   MCP 서버 실행 파일(stdio)
 Tests/SseuksakCoreTests  Core 시험(Swift Testing)
+Tests/SseuksakMCPTests   MCP 서버 시험(가짜 홈 · 가짜 확인자)
 scripts/build-app.sh   앱 번들 만들기(--universal: arm64 + x86_64)
 scripts/release.sh     릴리스 zip · sha256 만들기(--upload: GitHub 릴리스)
 install.sh             한 줄 설치 · 제거 스크립트
@@ -151,7 +243,6 @@ scripts/make-icon.swift  앱 아이콘 그리기
 - 메뉴 막대 상태 표시
 - 로그인 항목 관리
 - 악성코드 검사
-- 같은 Core를 쓰는 MCP 서버(명령줄 실행 파일)
 
 ## English
 
@@ -160,5 +251,6 @@ Sseuksak ("swish") is a small native macOS cleaner with a Korean UI: it finds an
 - Install: `curl -fsSL https://raw.githubusercontent.com/chonghg22/sseuksak/main/install.sh | bash` (installs to `/Applications`, or `~/Applications` if not writable; set `SSEUKSAK_INSTALL_DIR` to override). Uninstall: append `-s -- --uninstall`.
 - macOS 14+, universal binary (Apple Silicon and Intel). The app is ad-hoc signed and **not notarized**, so a zip downloaded through a browser will be blocked by Gatekeeper; the install script avoids that.
 - **Early version. It deletes files — use at your own risk.** Junk is deleted only inside cache/log/Trash folders; user files and apps are only moved to the Trash. Every path is re-checked before removal (no symlinked roots, no crossing into other volumes, protected folders refused).
+- AI apps (Claude Desktop, Claude Code, Cursor, …) can use Sseuksak as an MCP server: `~/.local/bin/sseuksak-mcp` (stdio; the install script creates this link), e.g. `claude mcp add --scope user sseuksak -- ~/.local/bin/sseuksak-mcp`. Read-only tools scan junk, large files and apps; removal tools accept only IDs from the server's own scan results (never paths), return a preview and a single-use confirm token first, and remove nothing unless the user clicks the button in a macOS confirmation dialog shown by the server. See "AI 연결(MCP)" above for config examples and the safety model.
 - Build from source with just the Command Line Tools: `scripts/build-app.sh`, tests with `swift test`.
 - License: MIT.
