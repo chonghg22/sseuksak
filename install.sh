@@ -55,11 +55,12 @@ sseuksak_install_main() {
         id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$1/Contents/Info.plist" 2>/dev/null || true)"
         [[ "$id" == "$BUNDLE_ID" ]]
     }
-    # 그 위치의 앱이 실행 중인지(실행 파일 경로가 정확히 같은 프로세스가 있는지)
+    # 그 위치의 앱이 실행 중인지: 그 실행 파일을 열고 있는 프로세스가 있는지 본다.
+    # (ps 출력은 로캘에 따라 한글 경로가 깨져 나오므로 쓰지 않는다. lsof는 파일 자체로 찾는다.)
     is_running() {
         local exe="$1/Contents/MacOS/$EXECUTABLE"
-        # grep -q는 쓰지 않는다: 먼저 끝나면 ps가 SIGPIPE를 받아 pipefail에 걸린다
-        ps -axo comm= | grep -Fx -- "$exe" >/dev/null
+        [[ -e "$exe" ]] || return 1
+        [[ -n "$(lsof -t -- "$exe" 2>/dev/null || true)" ]]
     }
 
     # 설치 위치
