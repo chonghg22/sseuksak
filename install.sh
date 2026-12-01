@@ -1,0 +1,152 @@
+#!/bin/bash
+# 쓱싹 설치 스크립트
+#
+#   설치 · 업데이트:  curl -fsSL https://raw.githubusercontent.com/chonghg22/sseuksak/main/install.sh | bash
+#   제거:             curl -fsSL https://raw.githubusercontent.com/chonghg22/sseuksak/main/install.sh | bash -s -- --uninstall
+#
+# 하는 일: GitHub 최신 릴리스의 Sseuksak.zip을 받아 sha256을 확인하고 /Applications에 설치한다.
+# /Applications에 쓸 수 없으면 ~/Applications에 설치한다. sudo는 쓰지 않는다.
+#
+# 환경변수
+#   SSEUKSAK_INSTALL_DIR       설치할 폴더(기본: /Applications, 쓸 수 없으면 ~/Applications)
+#   SSEUKSAK_RELEASE_BASE_URL  릴리스 파일을 받을 주소(시험용. https 또는 127.0.0.1 · localhost만)
+#
+# 스크립트 전체를 함수로 감싸 마지막 줄에서 부른다. 받는 도중 끊겨도 반쯤 실행되지 않는다.
+
+sseuksak_install_main() {
+    set -euo pipefail
+
+    local REPO="chonghg22/sseuksak"
+    local APP_NAME="쓱싹.app"
+    local EXECUTABLE="Sseuksak"
+    local BUNDLE_ID="io.github.sseuksak"
+    local ASSET="Sseuksak.zip"
+    local MIN_MACOS=14
+    local BASE_URL="${SSEUKSAK_RELEASE_BASE_URL:-https://github.com/$REPO/releases/latest/download}"
+    BASE_URL="${BASE_URL%/}"
+
+    say() { printf '%s\n' "$*"; }
+    die() { printf '✖ %s\n' "$*" >&2; exit 1; }
+
+    local action="install"
+    local arg
+    for arg in "$@"; do
+        case "$arg" in
+            --uninstall) action="uninstall" ;;
+            -h|--help)
+                say "사용: install.sh [--uninstall]"
+                say "  설치 폴더: SSEUKSAK_INSTALL_DIR (기본 /Applications, 쓸 수 없으면 ~/Applications)"
+                return 0 ;;
+            *) die "알 수 없는 옵션: $arg" ;;
+        esac
+    done
+
+    [[ "$(uname -s)" == "Darwin" ]] || die "쓱싹은 macOS 전용입니다."
+    local macos major
+    macos="$(sw_vers -productVersion)"
+    major="${macos%%.*}"
+    if ! [[ "$major" =~ ^[0-9]+$ ]] || (( major < MIN_MACOS )); then
+        die "macOS $MIN_MACOS 이상이 필요합니다(지금: $macos)."
+    fi
+
+    # 앱 번들이 쓱싹인지(번들 ID로) 확인한다. 같은 이름의 다른 앱을 지우지 않으려고.
+    is_sseuksak() {
+        local id
+        id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$1/Contents/Info.plist" 2>/dev/null || true)"
+        [[ "$id" == "$BUNDLE_ID" ]]
+    }
+    # 그 위치의 앱이 실행 중인지(실행 파일 경로가 정확히 같은 프로세스가 있는지)
+    is_running() {
+        local exe="$1/Contents/MacOS/$EXECUTABLE"
+        # grep -q는 쓰지 않는다: 먼저 끝나면 ps가 SIGPIPE를 받아 pipefail에 걸린다
+        ps -axo comm= | grep -Fx -- "$exe" >/dev/null
+    }
+
+    # 설치 위치
+    local dir
+    if [[ -n "${SSEUKSAK_INSTALL_DIR:-}" ]]; then
+        dir="$SSEUKSAK_INSTALL_DIR"
+    elif [[ -w "/Applications" ]]; then
+        dir="/Applications"
+    else
+        dir="$HOME/Applications"
+    fi
+
+    if [[ "$action" == "uninstall" ]]; then
+        local candidates=()
+        if [[ -n "${SSEUKSAK_INSTALL_DIR:-}" ]]; then
+            candidates=("$SSEUKSAK_INSTALL_DIR/$APP_NAME")
+        else
+            candidates=("/Applications/$APP_NAME" "$HOME/Applications/$APP_NAME")
+        fi
+        local found=0 app
+        for app in "${candidates[@]}"; do
+            [[ -e "$app" ]] || continue
+            is_sseuksak "$app" || die "$app 은(는) 쓱싹이 아닙니다(번들 ID가 다름). 지우지 않았습니다."
+            is_running "$app" && die "쓱싹이 실행 중입니다. 앱을 종료한 뒤 다시 실행해 주세요."
+            rm -rf -- "${app:?}"
+            say "✔ 지웠습니다: $app"
+            found=1
+        done
+        (( found )) || say "설치된 쓱싹이 없습니다."
+        say "설정 파일이 남아 있을 수 있습니다: ~/Library/Preferences/$BUNDLE_ID.plist"
+        return 0
+    fi
+
+    # 받을 주소 확인: https만. 시험용으로 이 컴퓨터(127.0.0.1 · localhost)의 http는 허용.
+    case "$BASE_URL" in
+        https://*) ;;
+        http://127.0.0.1:*|http://127.0.0.1/*|http://localhost:*|http://localhost/*) ;;
+        *) die "받을 주소는 https여야 합니다: $BASE_URL" ;;
+    esac
+
+    mkdir -p -- "$dir" || die "설치 폴더를 만들 수 없습니다: $dir"
+    [[ -w "$dir" ]] || die "설치 폴더에 쓸 수 없습니다: $dir"
+    local dest="$dir/$APP_NAME"
+    if [[ -e "$dest" ]]; then
+        is_sseuksak "$dest" || die "$dest 에 쓱싹이 아닌 앱이 있습니다. 직접 확인해 주세요."
+        is_running "$dest" && die "쓱싹이 실행 중입니다. 앱을 종료한 뒤 다시 실행해 주세요."
+    fi
+
+    local tmp
+    tmp="$(mktemp -d "${TMPDIR:-/tmp}/sseuksak-install.XXXXXX")"
+    # shellcheck disable=SC2064
+    trap "rm -rf -- '$tmp'" EXIT
+
+    say "▶ 내려받는 중: $BASE_URL/$ASSET"
+    curl -fsSL --retry 2 -o "$tmp/$ASSET" "$BASE_URL/$ASSET" || die "내려받지 못했습니다: $BASE_URL/$ASSET"
+    curl -fsSL --retry 2 -o "$tmp/$ASSET.sha256" "$BASE_URL/$ASSET.sha256" || die "sha256 파일을 받지 못했습니다."
+
+    local expected actual
+    expected="$(awk 'NR==1 {print $1}' "$tmp/$ASSET.sha256")"
+    [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || die "sha256 파일 형식이 잘못됐습니다."
+    actual="$(shasum -a 256 "$tmp/$ASSET" | awk '{print $1}')"
+    [[ "$actual" == "$expected" ]] || die "sha256이 맞지 않습니다. 받은 파일이 손상됐거나 바뀌었습니다."
+    say "  sha256 확인: $actual"
+
+    mkdir "$tmp/x"
+    ditto -x -k "$tmp/$ASSET" "$tmp/x" || die "압축을 풀지 못했습니다."
+    local new="$tmp/x/$APP_NAME"
+    [[ -d "$new" ]] || die "받은 파일에 $APP_NAME 이 없습니다."
+    is_sseuksak "$new" || die "받은 앱의 번들 ID가 다릅니다."
+    codesign --verify --strict "$new" 2>/dev/null || die "받은 앱의 서명을 확인하지 못했습니다."
+    # curl로 받은 파일에는 격리 속성이 붙지 않지만, 혹시 있으면 뗀다(공증받지 않은 앱이라 열리지 않는다)
+    xattr -dr com.apple.quarantine "$new" 2>/dev/null || true
+    local version
+    version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$new/Contents/Info.plist")"
+
+    # 같은 폴더에 먼저 복사한 뒤 바꿔 끼운다
+    local staging="$dir/.sseuksak-install-$$"
+    rm -rf -- "${staging:?}"
+    ditto "$new" "$staging" || die "설치 폴더에 복사하지 못했습니다: $dir"
+    if [[ -e "$dest" ]]; then
+        is_running "$dest" && { rm -rf -- "${staging:?}"; die "쓱싹이 실행 중입니다. 앱을 종료한 뒤 다시 실행해 주세요."; }
+        rm -rf -- "${dest:?}"
+    fi
+    mv -- "$staging" "$dest"
+
+    say "✔ 쓱싹 $version 을(를) 설치했습니다: $dest"
+    say "  열기: open \"$dest\""
+}
+
+sseuksak_install_main "$@"
