@@ -1,6 +1,6 @@
 #!/bin/bash
-# 쓱싹 앱 번들을 만든다: 릴리스 빌드 → dist/쓱싹.app (Info.plist · 아이콘 · ad-hoc 서명)
-# 번들 안에 MCP 서버 도우미(Contents/MacOS/sseuksak-mcp)도 넣는다.
+# 앱 번들을 만든다: 릴리스 빌드 → dist/Sweeply.app (Info.plist · 아이콘 · ad-hoc 서명)
+# 번들 안에 MCP 서버 도우미(Contents/MacOS/sweeply-mcp)도 넣는다. 이름은 scripts/product.sh에서 읽는다.
 #
 # 사용: scripts/build-app.sh [--universal] [--out <폴더>]
 #   --universal  arm64와 x86_64를 따로 빌드해 lipo로 합친다(Xcode 없이 Command Line Tools로 된다)
@@ -23,11 +23,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$ROOT"
 
-APP_NAME="쓱싹"
-EXECUTABLE="Sseuksak"
-# AI 앱이 띄우는 MCP 서버(명령줄 도우미). 앱과 같은 폴더에 둔다.
-HELPER="sseuksak-mcp"
-BUNDLE_ID="io.github.sseuksak"
+# 이름(APP_NAME · EXECUTABLE · HELPER · BUNDLE_ID). HELPER는 AI 앱이 띄우는 MCP 서버(명령줄 도우미)로, 앱과 같은 폴더에 둔다.
+# shellcheck source=product.sh
+source "$SCRIPT_DIR/product.sh"
 VERSION="$(tr -d '[:space:]' < "$ROOT/VERSION")"
 BUILD_NUMBER="$(git -C "$ROOT" rev-list --count HEAD 2>/dev/null || echo 1)"
 
@@ -70,18 +68,18 @@ echo "  아키텍처: 앱 $(lipo -archs "$BINARY") · 도우미 $(lipo -archs "$
 # 도우미 버전이 VERSION과 같은지(서버가 AI 앱에 알리는 버전)
 HELPER_VERSION="$("$HELPER_BINARY" --version)"
 if [[ "$HELPER_VERSION" != "$VERSION" ]]; then
-    echo "✖ $HELPER 버전($HELPER_VERSION)이 VERSION($VERSION)과 다릅니다. Sources/SseuksakMCP/Environment.swift의 ServerInfo.version을 맞추세요." >&2
+    echo "✖ $HELPER 버전($HELPER_VERSION)이 VERSION($VERSION)과 다릅니다. sweeply-cli/Sources/SweeplyMCP/Environment.swift의 ServerInfo.version을 맞추세요." >&2
     exit 1
 fi
 # 릴리스 도우미에는 시험용 장치(가짜 홈 · 확인 창 건너뛰기)가 없어야 한다
-if strings "$HELPER_BINARY" | grep -q "SSEUKSAK_MCP_DEBUG"; then
+if strings "$HELPER_BINARY" | grep -q "_MCP_DEBUG_"; then
     echo "✖ $HELPER 에 디버그용 시험 장치가 들어 있습니다(릴리스 빌드가 아님)." >&2
     exit 1
 fi
 
 echo "▶ 아이콘 만들기"
 mkdir -p "$WORK/AppIcon.iconset"
-swift "$SCRIPT_DIR/make-icon.swift" "$WORK/icon-1024.png"
+swift "$ROOT/sweeply-mac/make-icon.swift" "$WORK/icon-1024.png"
 for spec in 16:icon_16x16 32:icon_16x16@2x 32:icon_32x32 64:icon_32x32@2x 128:icon_128x128 \
             256:icon_128x128@2x 256:icon_256x256 512:icon_256x256@2x 512:icon_512x512 1024:icon_512x512@2x; do
     px="${spec%%:*}"; name="${spec##*:}"

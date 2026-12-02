@@ -1,4 +1,4 @@
-# 쓱싹 (Sseuksak)
+# Sweeply
 
 macOS용 작은 청소 앱. 캐시 · 로그 · 휴지통 같은 정크를 찾아 지우고, 큰 파일을 찾고, 앱을 관련 파일과 함께 제거한다(한국어 화면, 어두운 모드 고정). Claude · Cursor 같은 AI 앱에 MCP로 연결해 대화로 스캔 · 정리할 수도 있다.
 
@@ -9,26 +9,35 @@ SwiftUI 네이티브 앱이다. 네트워크 통신 · 분석 · 자동 업데�
 ## 설치
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/chonghg22/sseuksak/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/chonghg22/sweeply/main/install.sh | bash
 ```
 
-- GitHub 최신 릴리스의 `Sseuksak.zip`을 받아 sha256을 확인한 뒤 `/Applications/쓱싹.app`에 설치한다. `/Applications`에 쓸 수 없으면 `~/Applications`에 설치한다. sudo는 쓰지 않는다.
-- 이미 설치돼 있으면 새 버전으로 바꾼다(업데이트도 같은 명령). 쓱싹이 실행 중이면 종료하라고 알리고 멈춘다.
-- 설치 위치를 바꾸려면 `SSEUKSAK_INSTALL_DIR=~/Apps`처럼 환경변수를 준다.
-- AI 앱 연결용 도우미 링크 `~/.local/bin/sseuksak-mcp`를 만든다(폴더가 없으면 만든다). 그 자리에 다른 파일이 있으면 건드리지 않는다. 셸 설정 파일(`.zshrc` 등)과 AI 앱의 설정 파일은 바꾸지 않는다. 연결 방법은 설치가 끝나면 안내한다.
+- GitHub 최신 릴리스의 `Sweeply.zip`을 받아 sha256을 확인한 뒤 `/Applications/Sweeply.app`에 설치한다. `/Applications`에 쓸 수 없으면 `~/Applications`에 설치한다. sudo는 쓰지 않는다.
+- 이미 설치돼 있으면 새 버전으로 바꾼다(업데이트도 같은 명령). Sweeply가 실행 중이면 종료하라고 알리고 멈춘다.
+- 설치 위치를 바꾸려면 `SWEEPLY_INSTALL_DIR=~/Apps`처럼 환경변수를 준다.
+- AI 앱 연결용 도우미 링크 `~/.local/bin/sweeply-mcp`를 만든다(폴더가 없으면 만든다). 그 자리에 다른 파일이 있으면 건드리지 않는다. 셸 설정 파일(`.zshrc` 등)과 AI 앱의 설정 파일은 바꾸지 않는다. 연결 방법은 설치가 끝나면 안내한다.
 - macOS 14 이상, Apple Silicon · Intel 모두(범용 앱).
 
 **공증받지 않은 앱이다.** ad-hoc 서명만 했기 때문에 릴리스 페이지에서 zip을 브라우저로 받아 열면 macOS(Gatekeeper)가 "확인되지 않은 개발자" 등으로 막는다. 그래서 위 설치 스크립트를 권한다(curl로 받은 파일은 격리 표시가 붙지 않는다). 브라우저로 받았다면 Finder에서 앱을 우클릭 › 열기로 한 번 허용하거나, 시스템 설정 › 개인정보 보호 및 보안에서 "그래도 열기"를 누른다.
 
 스크립트를 먼저 읽어 보고 싶으면: [install.sh](install.sh)
 
+### 쓱싹(0.1.x)에서 올라오기
+
+0.2.0에서 이름을 **쓱싹(Sseuksak)**에서 **Sweeply**로 바꿨다. 위 설치 명령을 그대로 돌리면 된다(예전 주소 `chonghg22/sseuksak`도 GitHub가 새 주소로 넘겨 준다).
+
+- 새 앱을 설치한 뒤 옛 앱 `쓱싹.app`을 지운다. 번들 ID가 `io.github.sseuksak`인 것만 지우고, 옛 앱이 실행 중이면 아무것도 하기 전에 멈춘다.
+- `~/.local/bin/sseuksak-mcp` 링크가 옛 앱을 가리키면 새 앱의 도우미로 돌려 둔다. 그래서 예전 이름(`sseuksak`)으로 연결해 둔 AI 앱이 그대로 동작한다.
+- 앱의 **AI 연결** 화면은 예전 이름으로 연결된 앱에 "예전 이름으로 연결됨"을 보여 준다. **새 이름으로 바꾸기**를 누르면 그 앱의 설정에서 `sseuksak` 항목을 빼고 `sweeply` 항목을 넣는다(백업 하나를 남기고 우리 항목만 바꾼다. Claude Code는 `claude mcp add` 뒤 `claude mcp remove`). 어느 앱에도 예전 항목이 남지 않으면 `~/.local/bin/sseuksak-mcp` 링크도 지운다.
+- 전체 디스크 접근 권한은 앱 이름과 번들 ID가 바뀌어 다시 줘야 한다.
+
 ## 제거
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/chonghg22/sseuksak/main/install.sh | bash -s -- --uninstall
+curl -fsSL https://raw.githubusercontent.com/chonghg22/sweeply/main/install.sh | bash -s -- --uninstall
 ```
 
-`/Applications`와 `~/Applications`의 쓱싹(번들 ID `io.github.sseuksak`인 것만)을 지운다. `~/.local/bin/sseuksak-mcp` 링크는 그 쓱싹을 가리킬 때만 지운다. Finder에서 앱을 휴지통으로 옮겨도 된다. 설정 파일 `~/Library/Preferences/io.github.sseuksak.plist`가 남을 수 있다.
+`/Applications`와 `~/Applications`의 Sweeply(번들 ID `io.github.chonghg22.sweeply`인 것만)를 지운다. `~/.local/bin/sweeply-mcp` 링크는 그 Sweeply를 가리킬 때만 지운다. 예전 이름의 흔적도 치운다: 옛 앱 `쓱싹.app`(번들 ID `io.github.sseuksak`인 것만)과, 옛 앱이나 Sweeply를 가리키는 `~/.local/bin/sseuksak-mcp` 링크. AI 앱 설정의 항목은 건드리지 않으므로 먼저 앱의 AI 연결에서 연결 해제해 둔다. Finder에서 앱을 휴지통으로 옮겨도 된다. 설정 파일 `~/Library/Preferences/io.github.chonghg22.sweeply.plist`(예전 것은 `io.github.sseuksak.plist`)가 남을 수 있다.
 
 ## 기능
 
@@ -49,7 +58,7 @@ curl -fsSL https://raw.githubusercontent.com/chonghg22/sseuksak/main/install.sh 
 
 - **안전**: 지워도 저절로 다시 만들어진다. 기본으로 체크한다.
 - **주의**: 지우면 다시 내려받아야 하거나 되돌릴 수 없다. 기본으로 해제하고, 무엇을 잃는지 한 줄로 보여 준다.
-- **안내만**: 용량만 보여 준다. Docker 데이터는 쓱싹이 지우지 않는다 — Docker Desktop의 정리 기능이나 `docker system prune`을 쓴다.
+- **안내만**: 용량만 보여 준다. Docker 데이터는 Sweeply가 지우지 않는다 — Docker Desktop의 정리 기능이나 `docker system prune`을 쓴다.
 
 브라우저는 캐시 폴더만 다룬다. 방문 기록 · 쿠키 · 로그인 정보 · 프로필 데이터는 건드리지 않는다. 캐시 폴더는 폴더 자체를 남기고 그 안의 내용만 지운다.
 
@@ -75,7 +84,7 @@ curl -fsSL https://raw.githubusercontent.com/chonghg22/sseuksak/main/install.sh 
 
 이 앱은 파일을 지운다. 그래서 아래 규칙을 코드로 강제하고 시험한다.
 
-1. **지우는 코드는 한 곳뿐이다.** `Sources/SseuksakCore/Cleaner.swift`의 `Cleaner`만 파일을 지우거나 옮긴다.
+1. **지우는 코드는 한 곳뿐이다.** `sweeply-core/Sources/SweeplyCore/Cleaner.swift`의 `Cleaner`만 파일을 지우거나 옮긴다.
 2. **임의 경로를 받지 않는다.** `Cleaner`의 입구는 "스캔 결과 + 항목 ID"만 받는다. 고른 ID에 해당하는 경로를 스캔 결과에서 꺼내 쓰고, 정리하는 순간 경로마다 다시 검사한다.
 3. **경로마다 검사한다**(`PathGuard`). 부모 폴더의 심볼릭 링크를 모두 풀어 표준화한 경로가 허용 루트 **안**에 있어야 한다.
    - 허용 루트 자체, 홈 폴더, `/`, `/System`, `/Library`, `/Applications`, `/Users`와 홈의 주요 폴더(문서 · 데스크탑 · `~/Library` 등) 자체는 거부한다. 대소문자만 다른 이름도 거부한다.
@@ -101,38 +110,38 @@ curl -fsSL https://raw.githubusercontent.com/chonghg22/sseuksak/main/install.sh 
 
 ## AI 연결(MCP)
 
-Claude Desktop · Claude Code · Cursor 같은 AI 앱에 쓱싹을 [MCP](https://modelcontextprotocol.io) 서버로 연결하면, AI가 "지금 뭘 비울 수 있어?", "큰 파일 찾아 줘", "이 앱 지우면 뭐가 같이 지워져?"에 쓱싹의 스캔으로 답한다. 정리는 AI가 보여 준 미리보기에 사용자가 동의하고, **이 맥 화면에 뜬 확인 창에서 직접 누른 것만** 한다.
+Claude Desktop · Claude Code · Cursor 같은 AI 앱에 Sweeply를 [MCP](https://modelcontextprotocol.io) 서버로 연결하면, AI가 "지금 뭘 비울 수 있어?", "큰 파일 찾아 줘", "이 앱 지우면 뭐가 같이 지워져?"에 Sweeply의 스캔으로 답한다. 정리는 AI가 보여 준 미리보기에 사용자가 동의하고, **이 맥 화면에 뜬 확인 창에서 직접 누른 것만** 한다.
 
-서버는 앱 번들 안의 명령줄 도우미 `쓱싹.app/Contents/MacOS/sseuksak-mcp`다(stdio 전송).
+서버는 앱 번들 안의 명령줄 도우미 `Sweeply.app/Contents/MacOS/sweeply-mcp`다(stdio 전송).
 
 ### 연결하기: 버튼 한 번
 
 앱의 **AI 연결** 화면(사이드바)을 열면 앱마다 상태가 보인다: **연결됨** / **연결 안 됨** / **앱이 설치돼 있지 않음**(설정을 읽을 수 없거나 같은 이름의 다른 항목이 있으면 그것도 알린다). 화면을 열 때와 **새로 고침**을 누를 때 실제 설정을 읽기만 한다.
 
-**연결**을 누르면 그 앱의 설정에 쓱싹을 등록하고 무엇을 했는지 한 줄로 알린다(백업 파일 이름 포함). `~/.local/bin/sseuksak-mcp` 링크가 없으면 먼저 만든다. 설정에 들어가는 경로는 이 맥의 홈 폴더로 자동으로 채워진다. **연결 해제**는 쓱싹이 넣은 항목(명령이 쓱싹 도우미를 가리키는 것)만 뺀다.
+**연결**을 누르면 그 앱의 설정에 Sweeply를 등록하고 무엇을 했는지 한 줄로 알린다(백업 파일 이름 포함). `~/.local/bin/sweeply-mcp` 링크가 없으면 먼저 만든다. 설정에 들어가는 경로는 이 맥의 홈 폴더로 자동으로 채워진다. **연결 해제**는 Sweeply가 넣은 항목(명령이 Sweeply 도우미를 가리키는 것)만 뺀다.
 
 | 앱 | 연결 방법 | 적용 |
 | --- | --- | --- |
 | Claude Desktop | `~/Library/Application Support/Claude/claude_desktop_config.json`의 `mcpServers`에 병합 | Claude를 완전히 종료하고 다시 켜야 한다. 화면의 **다시 켜기**를 누르면 정상 종료 후 다시 연다(누를 때만) |
-| Claude Code | `claude mcp add --scope user sseuksak -- <도우미>`를 실행(설정 파일을 직접 고치지 않는다). `claude`는 `~/.local/bin` · Homebrew · npm 등 흔한 설치 위치에서 찾는다 | 새로 여는 Claude Code부터 |
+| Claude Code | `claude mcp add --scope user sweeply -- <도우미>`를 실행(설정 파일을 직접 고치지 않는다). `claude`는 `~/.local/bin` · Homebrew · npm 등 흔한 설치 위치에서 찾는다 | 새로 여는 Claude Code부터 |
 | Cursor | `~/.cursor/mcp.json`의 `mcpServers`에 `type: "stdio"` 항목으로 병합 | Cursor를 다시 켜면 |
 
 남의 앱 설정을 고치므로 이렇게 한다.
 
-- 버튼을 눌렀을 때만 쓴다. 쓰기 전에 같은 폴더에 `<파일>.sseuksak-backup-<시각>` 백업을 남기고, 임시 파일에 쓴 뒤 바꿔치기한다(중간에 끊겨도 원본이 깨지지 않는다).
+- 버튼을 눌렀을 때만 쓴다. 쓰기 전에 같은 폴더에 `<파일>.sweeply-backup-<시각>` 백업을 남기고, 임시 파일에 쓴 뒤 바꿔치기한다(중간에 끊겨도 원본이 깨지지 않는다).
 - 다른 키 · 다른 서버 항목 · 키 순서 · 파일 권한을 그대로 둔다. 설정 파일이 링크면 링크는 두고 가리키는 파일을 고친다.
 - 파일이 없으면 새로 만들고 비어 있으면 채운다. **JSON으로 읽히지 않으면 손대지 않고** 이유를 알린다.
-- 같은 이름(`sseuksak`)의 항목이 다른 것을 가리키면 바꾸기 전에 무엇이 바뀌는지 묻는다.
+- 같은 이름(`sweeply`)의 항목이 다른 것을 가리키면 바꾸기 전에 무엇이 바뀌는지 묻는다.
 
 ### 직접 설정하기
 
-카드마다 접혀 있는 **직접 설정하기**에 넣을 내용과 복사 버튼이 있다(경로는 이 맥에 맞게 채워져 있다). `claude` 명령을 찾지 못했거나 설정 파일이 깨져 있을 때, 그 밖의 MCP 앱에 넣을 때 쓴다. 설치 스크립트도 `~/.local/bin/sseuksak-mcp` 링크를 만들어 두므로 설정에 한글 경로를 쓰지 않아도 된다. 손으로 넣을 때는 `<홈>`을 홈 폴더의 절대 경로(`echo $HOME`)로 바꾼다.
+카드마다 접혀 있는 **직접 설정하기**에 넣을 내용과 복사 버튼이 있다(경로는 이 맥에 맞게 채워져 있다). `claude` 명령을 찾지 못했거나 설정 파일이 깨져 있을 때, 그 밖의 MCP 앱에 넣을 때 쓴다. 설치 스크립트도 `~/.local/bin/sweeply-mcp` 링크를 만들어 두므로 설정에 한글 경로를 쓰지 않아도 된다. 손으로 넣을 때는 `<홈>`을 홈 폴더의 절대 경로(`echo $HOME`)로 바꾼다.
 
 ```json
 {
   "mcpServers": {
-    "sseuksak": {
-      "command": "<홈>/.local/bin/sseuksak-mcp",
+    "sweeply": {
+      "command": "<홈>/.local/bin/sweeply-mcp",
       "args": []
     }
   }
@@ -140,7 +149,7 @@ Claude Desktop · Claude Code · Cursor 같은 AI 앱에 쓱싹을 [MCP](https:/
 ```
 
 ```sh
-claude mcp add --scope user sseuksak -- ~/.local/bin/sseuksak-mcp
+claude mcp add --scope user sweeply -- ~/.local/bin/sweeply-mcp
 ```
 
 Cursor · 그 밖의 앱은 stdio 서버로 넣는다(Cursor는 항목에 `"type": "stdio"`). 인자 · 환경변수는 필요 없다.
@@ -184,14 +193,14 @@ AI가 사람 대신 파일을 지우는 통로이므로, 프롬프트 주입에 
 ### 알려진 한계(AI 연결)
 
 - 확인 창에 보이는 AI 앱 이름은 그 앱이 스스로 밝힌 것이라 검증되지 않는다.
-- 셸을 쓸 수 있는 AI(예: Claude Code)는 쓱싹을 거치지 않고도 파일을 지울 수 있다. 쓱싹의 안전장치는 쓱싹을 통한 정리에만 적용된다.
+- 셸을 쓸 수 있는 AI(예: Claude Code)는 Sweeply를 거치지 않고도 파일을 지울 수 있다. Sweeply의 안전장치는 Sweeply를 통한 정리에만 적용된다.
 - AI 앱이 응답을 기다리는 시간보다 확인 · 정리가 오래 걸리면, 정리는 끝나도 AI 앱이 결과를 받지 못할 수 있다.
 - 스캔 결과는 서버 프로세스 안에만 있으므로 AI 앱이 서버를 다시 띄우면 다시 스캔해야 한다.
 - 연결 버튼은 기본 설정 위치만 다룬다. Claude Code를 `CLAUDE_CONFIG_DIR`로 다른 설정 폴더에서 쓰거나 프로젝트 범위(`.mcp.json`) · Cursor 프로젝트 설정(`.cursor/mcp.json`)에 넣으려면 직접 설정하기를 쓴다.
 
 ## 권한
 
-- **전체 디스크 접근 권한**(선택): 휴지통 · Safari 캐시처럼 보호된 폴더를 읽으려면 필요하다. 시스템 설정 › 개인정보 보호 및 보안 › 전체 디스크 접근 권한에서 쓱싹을 켠다. ad-hoc 서명이라 앱을 새 버전으로 바꾸면 권한을 다시 줘야 할 수 있다.
+- **전체 디스크 접근 권한**(선택): 휴지통 · Safari 캐시처럼 보호된 폴더를 읽으려면 필요하다. 시스템 설정 › 개인정보 보호 및 보안 › 전체 디스크 접근 권한에서 Sweeply를 켠다. ad-hoc 서명이라 앱을 새 버전으로 바꾸면 권한을 다시 줘야 할 수 있다.
 - **데스크탑 · 문서 · 다운로드**: 큰 파일 찾기를 처음 돌리면 macOS가 접근을 허용할지 묻는다. 답할 때까지 스캔이 그 폴더에서 기다린다.
 - App Sandbox는 쓰지 않는다(`~/Library`를 읽어야 하기 때문).
 
@@ -200,47 +209,50 @@ AI가 사람 대신 파일을 지우는 통로이므로, 프롬프트 주입에 
 요구 사항: macOS 14 이상, Swift 5.10 이상(Xcode 또는 Command Line Tools: `xcode-select --install`). Xcode 없이 된다.
 
 ```sh
-git clone https://github.com/chonghg22/sseuksak.git
-cd sseuksak
-scripts/build-app.sh               # 이 맥의 아키텍처로 → dist/쓱싹.app (아이콘 · Info.plist · ad-hoc 서명)
+git clone https://github.com/chonghg22/sweeply.git
+cd sweeply
+scripts/build-app.sh               # 이 맥의 아키텍처로 → dist/Sweeply.app (아이콘 · Info.plist · ad-hoc 서명)
 scripts/build-app.sh --universal   # arm64 + x86_64 범용
-open dist/쓱싹.app
-swift test                         # Core · MCP 서버 시험(임시 폴더에서만)
-swift build --product sseuksak-mcp # MCP 서버만
+open dist/Sweeply.app
+swift build                        # 전부 빌드(엔진 · 앱 · CLI)
+swift test                         # 전부 시험(엔진 · 연결 · MCP 서버, 임시 폴더에서만)
+swift build --product sweeply-mcp  # MCP 서버만
 ```
 
-앱 번들에는 MCP 도우미(`Contents/MacOS/sseuksak-mcp`)가 함께 들어간다.
+앱 번들에는 MCP 도우미(`Contents/MacOS/sweeply-mcp`)가 함께 들어간다.
 
 버전은 `VERSION` 파일 하나에서 정한다. 릴리스는 `scripts/release.sh <버전>`으로 범용 앱 → zip → sha256을 만들고, `--upload`를 붙이면 태그 `v<버전>`의 GitHub 릴리스를 만든다.
 
 ### 읽기 전용 스캔 명령
 
 ```sh
-swift run sseuksak-scan junk            # 정크 분류별 용량
-swift run sseuksak-scan large --min-mb 100
-swift run sseuksak-scan apps
-swift run sseuksak-scan related /Applications/어떤앱.app
-swift run sseuksak-scan junk --json     # 결과를 JSON으로
+swift run sweeply-scan junk            # 정크 분류별 용량
+swift run sweeply-scan large --min-mb 100
+swift run sweeply-scan apps
+swift run sweeply-scan related /Applications/어떤앱.app
+swift run sweeply-scan junk --json     # 결과를 JSON으로
 ```
 
 아무것도 지우거나 옮기지 않는다.
 
 ## 구성
 
+저장소 하나를 폴더 다섯 개로 나눈다. Swift 패키지는 루트의 `Package.swift` 하나이고 각 폴더의 코드를 가리킨다. 그래서 루트에서 `swift build` · `swift test` 한 번으로 전부 빌드 · 시험된다. 폴더마다 README가 있다.
+
 ```
-Sources/SseuksakCore   스캔 · 삭제 로직(Foundation만, UI 없음). 결과 타입은 모두 Codable
-Sources/Sseuksak       SwiftUI 앱
-Sources/sseuksak-scan  읽기 전용 스캔 명령
-Sources/SseuksakMCP    MCP 서버 코어(JSON-RPC · 도구 · 확인 토큰 · 확인 창). Foundation과 Core만
-Sources/SseuksakConnect AI 앱 설정에 쓱싹을 넣고 빼는 일(설정 파일 병합 · claude 명령). Foundation만
-Sources/sseuksak-mcp   MCP 서버 실행 파일(stdio)
-Tests/SseuksakCoreTests  Core 시험(Swift Testing)
-Tests/SseuksakMCPTests   MCP 서버 시험(가짜 홈 · 가짜 확인자)
-Tests/SseuksakConnectTests  연결 · 해제 시험(가짜 홈 · 가짜 claude)
+sweeply-core/      검사 · 삭제 엔진(SweeplyCore, Foundation만, UI 없음)과 그 시험. 안전 규칙이 여기 있다
+sweeply-mac/       맥 앱(Sweeply, SwiftUI), AI 앱 설정 병합(SweeplyConnect), 앱 아이콘 그리기(make-icon.swift)와 그 시험
+sweeply-cli/       명령줄 도구: MCP 서버(SweeplyMCP · sweeply-mcp), 읽기 전용 검사 명령(sweeply-scan)과 그 시험
+sweeply-windows/   예정(지금은 README만)
+sweeply-website/   예정(지금은 README만)
+
+Package.swift          모든 타깃(폴더별 경로)
+VERSION                버전 하나(앱 · MCP 서버 · 릴리스 태그)
+install.sh             한 줄 설치 · 제거 스크립트
+scripts/product.sh     제품 이름(build-app.sh · release.sh가 읽는다)
 scripts/build-app.sh   앱 번들 만들기(--universal: arm64 + x86_64)
 scripts/release.sh     릴리스 zip · sha256 만들기(--upload: GitHub 릴리스)
-install.sh             한 줄 설치 · 제거 스크립트
-scripts/make-icon.swift  앱 아이콘 그리기
+docs/release-notes/    릴리스 노트
 ```
 
 ## 다음에 할 것
@@ -254,11 +266,12 @@ scripts/make-icon.swift  앱 아이콘 그리기
 
 ## English
 
-Sseuksak ("swish") is a small native macOS cleaner with a Korean UI: it finds and removes caches, logs and Trash contents, finds large files, and uninstalls apps together with their exactly-matching support files. No network access, no telemetry, no sudo.
+Sweeply is a small native macOS cleaner with a Korean UI: it finds and removes caches, logs and Trash contents, finds large files, and uninstalls apps together with their exactly-matching support files. No network access, no telemetry, no sudo.
 
-- Install: `curl -fsSL https://raw.githubusercontent.com/chonghg22/sseuksak/main/install.sh | bash` (installs to `/Applications`, or `~/Applications` if not writable; set `SSEUKSAK_INSTALL_DIR` to override). Uninstall: append `-s -- --uninstall`.
+- Renamed from Sseuksak (쓱싹) in 0.2.0. Upgrading removes the old `쓱싹.app` (only if its bundle ID is `io.github.sseuksak`), keeps existing `sseuksak` MCP entries working through the old `~/.local/bin/sseuksak-mcp` link, and the app's AI 연결 screen moves each AI app to the new `sweeply` entry with one button.
+- Install: `curl -fsSL https://raw.githubusercontent.com/chonghg22/sweeply/main/install.sh | bash` (installs to `/Applications`, or `~/Applications` if not writable; set `SWEEPLY_INSTALL_DIR` to override). Uninstall: append `-s -- --uninstall`.
 - macOS 14+, universal binary (Apple Silicon and Intel). The app is ad-hoc signed and **not notarized**, so a zip downloaded through a browser will be blocked by Gatekeeper; the install script avoids that.
 - **Early version. It deletes files — use at your own risk.** Junk is deleted only inside cache/log/Trash folders; user files and apps are only moved to the Trash. Every path is re-checked before removal (no symlinked roots, no crossing into other volumes, protected folders refused).
-- AI apps (Claude Desktop, Claude Code, Cursor, …) can use Sseuksak as an MCP server: `~/.local/bin/sseuksak-mcp` (stdio; the install script creates this link), e.g. `claude mcp add --scope user sseuksak -- ~/.local/bin/sseuksak-mcp`. Read-only tools scan junk, large files and apps; removal tools accept only IDs from the server's own scan results (never paths), return a preview and a single-use confirm token first, and remove nothing unless the user clicks the button in a macOS confirmation dialog shown by the server. The app's AI 연결 screen connects Claude Desktop, Claude Code and Cursor with one button (backs up the config first, merges only its own entry, and `claude mcp add` for Claude Code). See "AI 연결(MCP)" above for details and the safety model.
+- AI apps (Claude Desktop, Claude Code, Cursor, …) can use Sweeply as an MCP server: `~/.local/bin/sweeply-mcp` (stdio; the install script creates this link), e.g. `claude mcp add --scope user sweeply -- ~/.local/bin/sweeply-mcp`. Read-only tools scan junk, large files and apps; removal tools accept only IDs from the server's own scan results (never paths), return a preview and a single-use confirm token first, and remove nothing unless the user clicks the button in a macOS confirmation dialog shown by the server. The app's AI 연결 screen connects Claude Desktop, Claude Code and Cursor with one button (backs up the config first, merges only its own entry, and `claude mcp add` for Claude Code). See "AI 연결(MCP)" above for details and the safety model.
 - Build from source with just the Command Line Tools: `scripts/build-app.sh`, tests with `swift test`.
 - License: MIT.
