@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 일부러 금지 API를 부른다. CI는 이 프로젝트의 빌드가 RS0030으로 "실패"하는지 확인한다(솔루션에는 넣지 않는다). -->
+  <PropertyGroup>
+    <SweeplyBannedApis>true</SweeplyBannedApis>
+    <OutputType>Library</OutputType>
+  </PropertyGroup>
+</Project>

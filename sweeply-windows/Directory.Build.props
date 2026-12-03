@@ -1,0 +1,27 @@
+<Project>
+  <PropertyGroup>
+    <!-- Windows.Management.Deployment(MSIX 목록)을 쓰려고 Windows SDK 투영이 있는 TFM -->
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AnalysisLevel>latest</AnalysisLevel>
+    <Deterministic>true</Deterministic>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <VersionFile>$(MSBuildThisFileDirectory)..\VERSION</VersionFile>
+    <Version Condition="Exists('$(VersionFile)')">$([System.IO.File]::ReadAllText('$(VersionFile)').Trim())</Version>
+  </PropertyGroup>
+
+  <!-- 지우기 · 옮기기 API 금지(규칙 1). src 아래 프로젝트에만 건다. 시험은 임시 폴더 정리에 써야 한다. -->
+  <PropertyGroup Condition="$(MSBuildProjectDirectory.Contains('\src\')) Or '$(SweeplyBannedApis)' == 'true'">
+    <SweeplyBannedApis>true</SweeplyBannedApis>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(SweeplyBannedApis)' == 'true'">
+    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="3.3.4" PrivateAssets="all" />
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)BannedSymbols.txt" />
+  </ItemGroup>
+</Project>
