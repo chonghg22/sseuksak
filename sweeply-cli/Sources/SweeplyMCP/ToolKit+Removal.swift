@@ -304,7 +304,8 @@ extension ToolKit {
         if report.simulatorCount > 0 {
             // simctl 몫은 잰 값만 확보량으로 말한다(simctl이 알려 준 크기는 최대치일 뿐이다)
             if let measured = report.simulatorMeasuredBytes {
-                summary += " The \(report.simulatorCount) simulator item(s) removed through xcrun simctl freed \(formatBytesShort(measured)), measured as the change in free disk space before and after (simctl reported up to \(formatBytesShort(report.simulatorReportedBytes)); Apple's source files can stay in /System/Library/AssetsV2)."
+                summary += " The \(report.simulatorCount) simulator item(s) removed through xcrun simctl freed \(formatBytesShort(measured)), measured as the change in free disk space before and after (simctl reported up to \(formatBytesShort(report.simulatorReportedBytes)))."
+                    + (report.simulatorFreedMuchLessThanReported ? " " + CleanReport.simulatorAssetsNoticeEN : "")
                     + (report.simulatorStillDeleting ? " Xcode was still deleting when measured, so more space may be freed later." : "")
             } else {
                 summary += " The space freed by the \(report.simulatorCount) simulator item(s) removed through xcrun simctl could not be measured and is not included in the freed total (simctl reported up to \(formatBytesShort(report.simulatorReportedBytes)))."
@@ -318,6 +319,7 @@ extension ToolKit {
                 ("simulator_measured_freed_bytes", report.simulatorMeasuredBytes.map { .int($0) } ?? .null),
                 ("simulator_reported_bytes", .int(report.simulatorReportedBytes)),
                 ("simulator_still_deleting", .bool(report.simulatorStillDeleting)),
+                ("simulator_freed_much_less_than_reported", .bool(report.simulatorFreedMuchLessThanReported)),
             ]
         }
         let pairs: [(String, JSONValue)] = [

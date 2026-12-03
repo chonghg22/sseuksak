@@ -282,10 +282,10 @@ final class SmartScanModel {
                 report.skipped = skipped
             }
             if selectedItems.contains(where: { $0.category == .simulatorRuntimes }) {
-                // simctl 몫: 최대치의 절반쯤 비워진 것처럼(실제로 18.6을 지웠을 때 8.84GB 중 약 4GB)
+                // simctl 몫: 최대치보다 훨씬 덜 비워진 것처럼(실제로 iOS 18.6 8.84GB를 지웠을 때 약 1GB)
                 report.simulatorCount = selectedCount(in: .simulatorRuntimes)
                 report.simulatorReportedBytes = selectedSize(in: .simulatorRuntimes)
-                report.simulatorMeasuredBytes = selectedSize(in: .simulatorRuntimes) / 2
+                report.simulatorMeasuredBytes = selectedSize(in: .simulatorRuntimes) / 8
                 report.freedBytes = Int64(Double(selectedSize - selectedSize(in: .simulatorRuntimes)) * 0.97)
                     + (report.simulatorMeasuredBytes ?? 0)
                 report.notes = [Cleaner.simulatorNote(report)]

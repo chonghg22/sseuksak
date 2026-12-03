@@ -704,6 +704,13 @@ private struct CleanSummaryList: View {
                     }
                 }
                 if model.phase == .done, let report = model.lastReport {
+                    if report.simulatorFreedMuchLessThanReported, let measured = report.simulatorMeasuredBytes {
+                        NoticeCard(tone: .info, symbol: "externaldrive.badge.questionmark",
+                                   title: "시뮬레이터는 표시보다 적게 비워졌어요",
+                                   message: "simctl이 알려 준 최대 \(shortBytes(report.simulatorReportedBytes)) 중 \(shortBytes(measured))만 늘었어요. "
+                                       + CleanReport.simulatorAssetsNoticeKO)
+                            .padding(.top, 6)
+                    }
                     if !report.notes.isEmpty {
                         NoticeCard(tone: .info, symbol: "info.circle", title: "알려 드려요",
                                    message: report.notes.joined(separator: "\n"))

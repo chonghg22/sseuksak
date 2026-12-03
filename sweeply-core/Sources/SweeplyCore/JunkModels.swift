@@ -159,6 +159,18 @@ public struct CleanReport: Codable, Sendable, Equatable {
 
     public var skippedCount: Int { skipped.count }
 
+    /// 잰 확보량이 simctl이 알려 준 최대치의 절반에 못 미친다(0 포함). 이때 결과에 Apple 원본 파일 안내를 붙인다.
+    /// 잴 수 없었거나 최대치를 모르면 false.
+    public var simulatorFreedMuchLessThanReported: Bool {
+        guard let measured = simulatorMeasuredBytes, simulatorReportedBytes > 0 else { return false }
+        return measured < simulatorReportedBytes / 2
+    }
+
+    /// `simulatorFreedMuchLessThanReported`일 때 보여 주는 안내. macOS가 언제 정리하는지는 확인되지 않아 말하지 않는다
+    /// (런타임 자산은 MobileAsset 속성이 `NeverCollected`이고, simctl로 지운 뒤에도 남은 사례가 있다).
+    public static let simulatorAssetsNoticeKO = "나머지는 대부분 Apple 원본 파일(/System/Library/AssetsV2)에 남아 있을 수 있어요. macOS가 관리하는 시스템 폴더라 Sweeply는 손대지 않아요."
+    public static let simulatorAssetsNoticeEN = "Most of the rest likely remains in Apple's source files under /System/Library/AssetsV2. That system folder is managed by macOS, and Sweeply does not touch it."
+
     public init() {}
 
     mutating func merge(_ other: CleanReport) {

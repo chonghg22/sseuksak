@@ -102,6 +102,25 @@ struct SimulatorMCPTests {
         #expect(done["simulator_reported_bytes"] == .int(8_000_000_000))
         #expect(done["freed_bytes"] == .int(3_500_000_000))
         #expect(done["summary"]?.stringValue?.contains("freed 3.5 GB, measured") == true)
+        // 3.5GB < 8GB의 절반 → Apple 원본 파일 안내
+        #expect(done["simulator_freed_much_less_than_reported"] == true)
+        #expect(done["summary"]?.stringValue?.contains(CleanReport.simulatorAssetsNoticeEN) == true)
+    }
+
+    @Test(arguments: [(Int64(0), true), (Int64(4_000_000_000), false), (Int64(7_000_000_000), false)])
+    func assetsNoticeOnlyWhenFreedIsUnderHalf(_ freed: Int64, _ expected: Bool) throws {
+        let fake = SimulatorMCPFake()
+        let box = FreeSpaceBox([50_000_000_000, 50_000_000_000 + freed])
+        let home = try FakeHome(simctl: fake, freeSpace: { box.next() })
+        _ = try home.initialize()
+        let scan = try home.structured("scan_junk", ["category": "simulatorRuntimes"])
+        let old = try #require(scan["items"]?.arrayValue?.first { $0["version"] == "17.5" })
+        let args: JSONValue = ["scan_id": try #require(scan["scan_id"]), "item_ids": .array([try #require(old["id"])]), "allow_caution": true]
+        let preview = try home.structured("clean_junk", args)
+        let done = try home.structured("clean_junk", args.setting("confirm_token", try #require(preview["confirm_token"])))
+        #expect(done["simulator_measured_freed_bytes"] == .int(freed))
+        #expect(done["simulator_freed_much_less_than_reported"] == .bool(expected))
+        #expect((done["summary"]?.stringValue?.contains("AssetsV2") == true) == expected)
     }
 
     @Test func unmeasuredSimulatorSpaceIsNullNotTheReportedSize() throws {
@@ -116,6 +135,7 @@ struct SimulatorMCPTests {
         #expect(done["simulator_measured_freed_bytes"] == .null)
         #expect(done["freed_bytes"] == .int(0))
         #expect(done["summary"]?.stringValue?.contains("could not be measured") == true)
+        #expect(done["simulator_freed_much_less_than_reported"] == false) // 잴 수 없으면 안내하지 않는다
     }
 }
 
