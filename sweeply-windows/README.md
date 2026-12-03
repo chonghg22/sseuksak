@@ -1,11 +1,11 @@
 # sweeply-windows
 
-Sweeply의 Windows 버전. **1단계: 엔진 + 읽기 전용 CLI + 안전 시험 + CI.** 화면(WPF)과 MCP 도우미는 아직 없다.
+Sweeply의 Windows 버전. 엔진 + 읽기 전용 CLI + **MCP 도우미(`sweeply-mcp.exe`) + AI 요청 확인 창 + AI 연결** + 안전 시험 + CI. 앱 본체(WPF)는 따로 들어온다.
 
 - 스택: C# / .NET 10(LTS). 화면은 나중에 WPF, MCP 도우미는 NativeAOT 콘솔로 붙인다.
 - 설계 근거: 계획 보고서 "Sweeply Windows 버전 — 현황 진단과 계획"(2.2 정리 대상, 2.4 앱 목록, 3장 안전 규칙, 3.5 시험 계획).
 - 맥 엔진(`sweeply-core`)과 코드를 나누지 않는다. 나누는 것은 약속(등급 · 분류 · 안전 규칙 · 시험 시나리오)이다.
-- 약속 중 JSON으로 뽑아 둔 것(MCP 도구 스키마 · 등급 · 분류 문구 · 시간 한도)은 [`shared/contract/`](../shared/contract/README.md)에 있다. 맥 시험(`ContractTests`)이 Swift 정의와 비교한다. Windows 쪽 비교 시험은 아직 없다.
+- 약속 중 JSON으로 뽑아 둔 것(MCP 도구 스키마 · 등급 · 분류 문구 · 시간 한도)은 [`shared/contract/`](../shared/contract/README.md)에 있다. 맥 시험(`ContractTests`)이 Swift 정의와, Windows 시험(`McpContractTests`)이 C# 정의와 비교한다.
 
 ## 구조
 
@@ -20,7 +20,12 @@ sweeply-windows/
     Cleaning/Cleaner*.cs    지우기 · 휴지통 이동이 있는 유일한 곳
     Scanning/               JunkScanner · LargeFileScanner · AppInventory · FileWalker · UserLocations
   src/Sweeply.Scan/         sweeply-scan.exe (읽기 전용 CLI)
+  src/Sweeply.Mcp/          sweeply-mcp.exe (stdio MCP 서버, NativeAOT) + AI 요청 확인 창(TaskDialogIndirect)
+  src/Sweeply.Connect/      AI 연결: Claude Desktop · Cursor 설정 파일 등록 · 해제, Claude Code 명령
+  src/Sweeply.Connect.Wpf/  AI 연결 페이지(화면 5-ai-connect) — 앱 본체에 끼울 UserControl
   tests/Sweeply.Core.Tests/ xUnit v3
+  tests/Sweeply.Mcp.Tests/  MCP · 계약 · 확인 창 · AI 연결 시험(xUnit v3)
+  tests/Sweeply.UiShots/    AI 연결 페이지 · 확인 창을 PrintWindow로 찍는 도구(솔루션 밖)
   tests/BannedApiCanary/    일부러 File.Delete를 부르는 프로젝트(CI가 RS0030으로 실패하는지 확인, 솔루션 밖)
   tests/Sweeply.AotSmoke/   NativeAOT 연기 시험(CI가 게시 · 실행: 스캐너 · WinRT 앱 목록 · IFileOperation, 솔루션 밖)
 ```
@@ -70,3 +75,57 @@ sweeply-scan apps  [--json] [--no-msix]
 ## 정리 대상(1단계에서 스캔하는 것)
 
 보고서 2.2를 따른다. 사용자 임시 파일(마지막 수정 7일 넘은 것만, 안쪽 최근 수정까지 봄), 브라우저 캐시(Chrome · Edge · Whale · Brave · Vivaldi — 프로필은 `Local State`에서, Firefox `cache2`), 앱 캐시(알려진 Electron 앱 허용 목록), INetCache, 썸네일(`thumbcache_*.db`만), 셰이더, 사용자 크래시 덤프, 개발 캐시(npm · Yarn · pip · uv · Gradle · NuGet · Cargo · Go · Playwright · `~\.cache` 도구 허용 목록; 환경변수로 옮긴 위치와 pnpm 저장소는 안내만), 휴지통 용량(`SHQueryRecycleBin`, 1단계는 용량만), 관리자 항목(안내만), Docker · WSL 디스크(안내만).
+
+## sweeply-mcp (MCP 도우미)
+
+```powershell
+sweeply-mcp            # stdio MCP 서버(AI 앱이 띄운다)
+sweeply-mcp --check    # 확인 창을 띄울 수 있는지(공용 컨트롤 v6 · 세션)만 알려 줌
+sweeply-mcp --version
+```
+
+- 도구 8개(`get_disk_status` · `scan_junk` · `find_large_files` · `list_apps` · `get_app_removal_plan` · `clean_junk` · `move_files_to_trash` · `uninstall_app`)는 맥과 같은 이름 · 인자 · 출력 모양 · 주석이다(`shared/contract/mcp.json`). 설명과 `instructions`는 `shared/contract/platforms/windows.json`. `scan_junk`의 `category`는 Windows 분류(`junk-categories.json`에서 `windows`가 붙은 것).
+- 읽기 도구는 `Sweeply.Core` 스캐너(`JunkScanner` · `LargeFileScanner` · `AppInventory`)를 쓴다. `find_large_files`의 `folder`는 프로필 안만(`~\Downloads` · `%USERPROFILE%\Videos` · `Downloads`).
+- 지우는 도구는 맥과 같다: 이 프로세스의 스캔 ID + 항목 ID만 받는다(경로 · 다른 스캔의 ID 거부) → 미리보기와 일회용 토큰(5분, 선택에 묶임) → **확인 창** → `Cleaner`(PathGuard). 취소 · 시간 초과 뒤 10초는 재요청 거부. 정크는 바로 삭제, 큰 파일은 휴지통.
+- `uninstall_app`은 앱 제거 엔진이 들어올 때까지 **늘 거부**한다(토큰도 확인 창도 없음). `get_app_removal_plan`은 읽기 전용으로 제거 방식만 알려 준다.
+- NativeAOT: CI가 `dotnet publish src/Sweeply.Mcp -c Release -r win-x64`로 게시하고 `--check`와 stdio 연기 시험을 돌린 뒤 `sweeply-mcp-win-x64` 아티팩트로 올린다.
+
+### AI 요청 확인 창
+
+- Windows 기본 대화 상자(`TaskDialogIndirect`, 공용 컨트롤 v6 — 매니페스트로 씀)를 `sweeply-mcp.exe`가 직접 띄운다. 문구는 화면 5b-mcp-confirm과 같다.
+- **기본 단추 · Enter · Esc · 닫기는 취소.** "지우기"는 창이 뜬 뒤 1초 동안 눌리지 않는다. 맨 위(`HWND_TOPMOST`)에 뜨고, 남은 시간을 매초 보여 주며 **40초**(약속 `confirmationTimeoutSeconds`) 뒤 스스로 취소한다. 창이 닫히지 않아도 55초 뒤에는 취소로 본다.
+- 승인은 대화 상자가 성공을 돌려주고 누른 단추가 "지우기"이며 시간 초과가 아닐 때뿐이다(`TaskDialogConfirmer.Interpret`). 오류 · 예외 · 모르는 단추는 모두 승인이 아니다. 실행 파일에는 다른 확인자가 없다(시험이 리플렉션 · 소스로 확인).
+- **비대화형 세션은 무조건 거부**(`Sweeply.Core/Safety/InteractiveSession.cs`): 세션 0(서비스), SSH(`SSH_CONNECTION` 등), 연결 안 된(끊긴 원격) 세션, 보이지 않는 창 스테이션, 입력 데스크톱을 못 엶(잠금 화면 · UAC 보안 데스크톱), 이 프로세스의 데스크톱이 입력 데스크톱이 아님. 판정에 실패해도 거부. 창을 띄우지 않고 `status: refused`를 돌려준다.
+
+### 비대화형 세션의 휴지통 영구 삭제 경고 정책
+
+셸 휴지통 이동(`ShellTrasher`)은 세션에 따라 플래그를 고른다.
+- 대화형 세션: `FOF_WANTNUKEWARNING`을 켠다(OS의 영구 삭제 경고를 덧붙이는 겹).
+- 비대화형 세션(위 판정, 판정 실패 포함): **끈다**. 볼 사람이 없는 곳에 경고 창이 떠서 작업이 멈추거나 다른 사람이 대신 누르는 일을 막는다.
+- 어느 쪽이든 "묻지 않고 영구 삭제"는 없다: ① 사전 판정(`CanRecycle` — 정책 · 용량), ② 셸이 영구 삭제하려 하면 `PreDeleteItem`이 그 항목을 취소, ③ 옮긴 뒤 객체 기준 판정과 보고. MCP에서는 비대화형 세션이면 확인 창 단계에서 거부되므로 `Cleaner`까지 가지 않는다.
+
+## AI 연결
+
+`Sweeply.Connect.McpConnector`가 등록 · 해제한다. 실행 파일 기본 위치는 `%LOCALAPPDATA%\Programs\Sweeply\sweeply-mcp.exe`.
+
+| 앱 | 설정 | 방법 |
+| --- | --- | --- |
+| Claude Desktop(일반 설치) | `%APPDATA%\Claude\claude_desktop_config.json` | 앱이 직접 등록 · 해제 |
+| Claude Desktop(스토어 MSIX) | `%LOCALAPPDATA%\Packages\Claude_*\LocalCache\Roaming\Claude\claude_desktop_config.json`(가상화된 사본이 있을 때) | 있는 곳 모두에 같이. 가상 사본이 없으면 실제 `%APPDATA%\Claude`(이 PC의 스토어판 18.x가 그렇다) |
+| Cursor | `%USERPROFILE%\.cursor\mcp.json` | 앱이 직접 |
+| Claude Code | `%USERPROFILE%\.claude.json`(읽기만) | `claude mcp add --scope user sweeply -- "<exe>"` 명령을 보여 주고 복사. 앱은 프로세스를 실행하지 않는다(BannedSymbols의 `Process.Start` 금지) |
+
+- 쓰기 전에 원본을 같은 폴더에 백업(`…json.sweeply-backup-날짜`, 덮어쓰지 않음). 다른 서버 항목 · 다른 설정 · 키 순서 · BOM · 줄바꿈은 그대로.
+- JSON이 깨졌으면(주석 · 끝 쉼표 · 맨 위가 객체가 아님 · `mcpServers`가 객체가 아님) 손대지 않는다. 여러 파일 중 하나라도 깨졌으면 아무것도 고치지 않는다.
+- 쓰기 직전 파일을 독점으로 열어 처음 읽은 내용과 같은지 확인한다(그사이 앱이 바꿨으면 쓰지 않음). 파일을 지우거나 옮기지 않는다.
+
+### AI 연결 페이지 붙이기(앱 본체)
+
+`Sweeply.Connect.Wpf.AiConnectView`는 독립 UserControl이다. 앱 본체에서:
+
+1. 앱 프로젝트에 `<ProjectReference Include="..\Sweeply.Connect.Wpf\Sweeply.Connect.Wpf.csproj" />`.
+2. 탐색의 "AI 연결" 항목이 고를 때 `new AiConnectView(new McpConnector(ConnectPaths.Current, Path.Combine(AppContext.BaseDirectory, "sweeply-mcp.exe")))`를 페이지 자리에 넣는다.
+3. 색은 Fluent 테마 리소스(`TextFillColorPrimaryBrush` · `CardBackgroundFillColorDefaultBrush` 등)만 쓰므로 `Application.ThemeMode`를 따른다. 글꼴은 Segoe UI Variable Text → Segoe UI → Malgun Gothic.
+4. 설치 스크립트가 `sweeply-mcp.exe`를 `Sweeply.exe` 옆에 둔다.
+
+화면 확인: `tests/Sweeply.UiShots`(솔루션 밖)를 빌드해 `Sweeply.UiShots.exe --screen ai|confirm --theme light|dark --out x.png`. AI 연결 화면은 임시 폴더의 가짜 사용자 폴더를 쓰고, 확인 창은 찍은 뒤 '취소'를 눌러 닫는다.

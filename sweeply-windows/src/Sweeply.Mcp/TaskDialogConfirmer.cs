@@ -1,0 +1,302 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using Sweeply.Core;
+
+namespace Sweeply.Mcp;
+
+/// <summary>
+/// AI 요청 확인 창: Windows 기본 대화 상자(<c>TaskDialogIndirect</c>)를 이 프로세스가 직접 띄운다(화면 5b-mcp-confirm).
+/// <list type="bullet">
+/// <item>기본 단추 · Enter · Esc · 닫기(X)는 모두 <b>취소</b>다. "지우기"는 창이 뜬 뒤 1초 동안 눌리지 않는다(쌓인 키 입력 방지).</item>
+/// <item>맨 위(<c>HWND_TOPMOST</c>)에 뜬다. 매초 남은 시간을 보여 주고, 시간이 다 되면 스스로 취소한다.</item>
+/// <item>창이 스스로 닫히지 않아도 시간 + 15초 뒤에는 취소로 본다(감시).</item>
+/// <item>비대화형 세션(서비스 · SSH · 끊긴 원격 · 잠금 화면 — <see cref="InteractiveSession"/>)이면 띄우지 않고 거부한다.</item>
+/// <item>승인은 단 한 경우뿐이다: 대화 상자가 성공을 돌려주고, 누른 단추가 "지우기"이고, 시간이 다 되어 닫힌 것이 아닐 때(<see cref="Interpret"/>).
+/// 자동 승인 경로는 없다 — 오류 · 예외 · 시간 초과 · 모르는 단추는 모두 승인이 아니다.</item>
+/// </list>
+/// </summary>
+public sealed partial class TaskDialogConfirmer : IConfirmer
+{
+    internal const int ConfirmButtonId = 1001;
+    internal const int IDCANCEL = 2;
+    internal static readonly TimeSpan ConfirmEnableDelay = TimeSpan.FromSeconds(1);
+    internal static readonly TimeSpan WatchdogGrace = TimeSpan.FromSeconds(15);
+
+    private readonly Func<string?> _sessionCheck;
+    private readonly Func<ConfirmationRequest, ConfirmationResult> _show;
+
+    public TaskDialogConfirmer() : this(InteractiveSession.UnavailableReason, null) { }
+
+    /// <summary>시험: 세션 판정과 창 띄우기를 바꿔 끼운다.</summary>
+    internal TaskDialogConfirmer(Func<string?> sessionCheck, Func<ConfirmationRequest, ConfirmationResult>? show)
+    {
+        _sessionCheck = sessionCheck;
+        _show = show ?? ShowOnOwnThread;
+    }
+
+    public ConfirmationResult Confirm(ConfirmationRequest request)
+    {
+        string? reason;
+        try { reason = _sessionCheck(); }
+        catch (Exception) { reason = "화면 세션을 확인할 수 없음"; }
+        if (reason is not null) return ConfirmationResult.Unavailable(reason);
+        try
+        {
+            var result = _show(request);
+            return result;
+        }
+        catch (Exception e)
+        {
+            return ConfirmationResult.Unavailable($"확인 창을 띄우지 못함({e.GetType().Name})");
+        }
+    }
+
+    /// <summary>
+    /// 대화 상자 결과 → 확인 결과. 승인은 <c>hr == S_OK</c>이고 단추가 <see cref="ConfirmButtonId"/>이고 시간 초과로 닫힌 것이 아닐 때뿐.
+    /// </summary>
+    internal static ConfirmationResult Interpret(int hr, int button, bool timedOut, bool finishedInTime)
+    {
+        if (!finishedInTime || timedOut) return new(ConfirmationOutcome.TimedOut);
+        if (hr < 0) return ConfirmationResult.Unavailable($"확인 창을 띄우지 못함(0x{hr:X8})");
+        if (hr == 0 && button == ConfirmButtonId) return new(ConfirmationOutcome.Approved);
+        return new(ConfirmationOutcome.Cancelled);
+    }
+
+    /// <summary>공용 컨트롤 v6의 <c>TaskDialogIndirect</c>를 쓸 수 있는지(매니페스트가 붙었는지). 창은 띄우지 않는다.</summary>
+    public static bool TaskDialogAvailable()
+    {
+        if (!NativeLibrary.TryLoad("comctl32.dll", out var lib)) return false;
+        return NativeLibrary.TryGetExport(lib, "TaskDialogIndirect", out _);
+    }
+
+    // ---- 실제 창 ----
+
+    private sealed class State
+    {
+        public required ConfirmationRequest Request;
+        public required string Title, Heading, Body, ConfirmLabel, CancelLabel;
+        public string Footer = "";
+        public int LastShownSeconds = -1;
+        public volatile bool TimedOut;
+        public bool ConfirmEnabled;
+        public nint Hwnd;
+        public readonly long StartedTicks = Environment.TickCount64;
+    }
+
+    private static ConfirmationResult ShowOnOwnThread(ConfirmationRequest request)
+    {
+        if (!TaskDialogAvailable()) return ConfirmationResult.Unavailable("Windows 확인 창(TaskDialog)을 쓸 수 없음");
+        var state = new State
+        {
+            Request = request,
+            Title = ConfirmationRequest.WindowTitle,
+            Heading = request.Heading,
+            Body = request.Body,
+            ConfirmLabel = request.ConfirmLabel,
+            CancelLabel = "취소",
+            Footer = ConfirmationRequest.Countdown(Seconds(request.Timeout)),
+        };
+        int hr = unchecked((int)0x80004005);
+        int button = 0;
+        var thread = new Thread(() =>
+        {
+            try { hr = Show(state, out button); }
+            catch (Exception) { hr = unchecked((int)0x80004005); button = 0; }
+        })
+        { IsBackground = true, Name = "Sweeply confirm" };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        bool finished = thread.Join(request.Timeout + WatchdogGrace);
+        if (!finished)
+        {
+            // 창이 스스로 닫히지 않았다: 취소 단추를 누르게 하고 취소로 본다(결과는 버린다)
+            state.TimedOut = true;
+            if (state.Hwnd != 0) PostMessage(state.Hwnd, TDM_CLICK_BUTTON, IDCANCEL, 0);
+            thread.Join(TimeSpan.FromSeconds(3));
+        }
+        return Interpret(hr, button, state.TimedOut, finished);
+    }
+
+    private static int Seconds(TimeSpan t) => Math.Max(1, (int)Math.Round(t.TotalSeconds));
+
+    private static unsafe int Show(State state, out int button)
+    {
+        var handle = GCHandle.Alloc(state);
+        nint title = Marshal.StringToHGlobalUni(state.Title);
+        nint heading = Marshal.StringToHGlobalUni(state.Heading);
+        nint body = Marshal.StringToHGlobalUni(state.Body);
+        nint footer = Marshal.StringToHGlobalUni(state.Footer);
+        nint confirm = Marshal.StringToHGlobalUni(state.ConfirmLabel);
+        nint cancel = Marshal.StringToHGlobalUni(state.CancelLabel);
+        try
+        {
+            // 단추 순서: 왼쪽 실행, 오른쪽 취소(기본)
+            var buttons = stackalloc TASKDIALOG_BUTTON[2];
+            buttons[0] = new TASKDIALOG_BUTTON { nButtonID = ConfirmButtonId, pszButtonText = confirm };
+            buttons[1] = new TASKDIALOG_BUTTON { nButtonID = IDCANCEL, pszButtonText = cancel };
+            var config = new TASKDIALOGCONFIG
+            {
+                cbSize = (uint)sizeof(TASKDIALOGCONFIG),
+                dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_CALLBACK_TIMER,
+                pszWindowTitle = title,
+                hMainIcon = TD_WARNING_ICON,
+                pszMainInstruction = heading,
+                pszContent = body,
+                cButtons = 2,
+                pButtons = buttons,
+                nDefaultButton = IDCANCEL,
+                hFooterIcon = TD_INFORMATION_ICON,
+                pszFooter = footer,
+                pfCallback = &Callback,
+                lpCallbackData = GCHandle.ToIntPtr(handle),
+                cxWidth = DialogWidthDlu,
+            };
+            int b = 0;
+            int hr = TaskDialogIndirect(&config, &b, null, null);
+            button = b;
+            return hr;
+        }
+        finally
+        {
+            foreach (var p in new[] { title, heading, body, footer, confirm, cancel }) Marshal.FreeHGlobal(p);
+            handle.Free();
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
+    private static int Callback(nint hwnd, uint msg, nint wParam, nint lParam, nint refData)
+    {
+        try
+        {
+            if (GCHandle.FromIntPtr(refData).Target is not State state) return S_OK;
+            switch (msg)
+            {
+                case TDN_CREATED:
+                    state.Hwnd = hwnd;
+                    // 맨 위에, 그리고 처음 1초는 실행 단추를 막는다
+                    SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+                    SetForegroundWindow(hwnd);
+                    SendMessage(hwnd, TDM_ENABLE_BUTTON, ConfirmButtonId, 0);
+                    state.ConfirmEnabled = false;
+                    break;
+                case TDN_TIMER:
+                {
+                    var elapsed = TimeSpan.FromMilliseconds(Environment.TickCount64 - state.StartedTicks);
+                    if (!state.ConfirmEnabled && elapsed >= ConfirmEnableDelay)
+                    {
+                        SendMessage(hwnd, TDM_ENABLE_BUTTON, ConfirmButtonId, 1);
+                        state.ConfirmEnabled = true;
+                    }
+                    var left = state.Request.Timeout - elapsed;
+                    if (left <= TimeSpan.Zero)
+                    {
+                        if (!state.TimedOut)
+                        {
+                            state.TimedOut = true;
+                            PostMessage(hwnd, TDM_CLICK_BUTTON, IDCANCEL, 0);
+                        }
+                        break;
+                    }
+                    int secs = (int)Math.Ceiling(left.TotalSeconds);
+                    if (secs != state.LastShownSeconds)
+                    {
+                        state.LastShownSeconds = secs;
+                        nint text = Marshal.StringToHGlobalUni(ConfirmationRequest.Countdown(secs));
+                        try { SendMessage(hwnd, TDM_SET_ELEMENT_TEXT, TDE_FOOTER, text); }
+                        finally { Marshal.FreeHGlobal(text); }
+                    }
+                    break;
+                }
+                case TDN_BUTTON_CLICKED:
+                    // 시간이 다 된 뒤의 실행 단추, 막혀 있는 동안의 실행 단추는 닫지 않는다(S_FALSE)
+                    if ((int)wParam == ConfirmButtonId && (state.TimedOut || !state.ConfirmEnabled)) return S_FALSE;
+                    break;
+                case TDN_DESTROYED:
+                    state.Hwnd = 0;
+                    break;
+            }
+        }
+        catch (Exception)
+        {
+            // 콜백에서 예외를 밖으로 던지지 않는다
+        }
+        return S_OK;
+    }
+
+    // ---- Win32 ----
+
+    private const int S_OK = 0;
+    private const int S_FALSE = 1;
+    private const uint TDF_ALLOW_DIALOG_CANCELLATION = 0x0008;
+    private const uint TDF_CALLBACK_TIMER = 0x0800;
+    /// <summary>창 너비(대화 상자 단위). 화면 초안(약 520px)에 맞춘다.</summary>
+    private const uint DialogWidthDlu = 260;
+    private const uint TDN_CREATED = 0;
+    private const uint TDN_BUTTON_CLICKED = 2;
+    private const uint TDN_TIMER = 4;
+    private const uint TDN_DESTROYED = 5;
+    private const uint WM_USER = 0x0400;
+    internal const uint TDM_CLICK_BUTTON = WM_USER + 102;
+    private const uint TDM_SET_ELEMENT_TEXT = WM_USER + 108;
+    private const uint TDM_ENABLE_BUTTON = WM_USER + 111;
+    private const nint TDE_FOOTER = 2;
+    private static readonly nint TD_WARNING_ICON = 0xFFFF;      // MAKEINTRESOURCEW(-1)
+    private static readonly nint TD_INFORMATION_ICON = 0xFFFD;  // MAKEINTRESOURCEW(-3)
+    private static readonly nint HWND_TOPMOST = -1;
+    private const uint SWP_NOSIZE = 0x0001, SWP_NOMOVE = 0x0002, SWP_SHOWWINDOW = 0x0040;
+
+    // commctrl.h는 TaskDialog 구조체를 pack(1)로 선언한다
+    [StructLayout(LayoutKind.Sequential, Pack = 1)]
+    private struct TASKDIALOG_BUTTON
+    {
+        public int nButtonID;
+        public nint pszButtonText;
+    }
+
+    [StructLayout(LayoutKind.Sequential, Pack = 1)]
+    private unsafe struct TASKDIALOGCONFIG
+    {
+        public uint cbSize;
+        public nint hwndParent;
+        public nint hInstance;
+        public uint dwFlags;
+        public uint dwCommonButtons;
+        public nint pszWindowTitle;
+        public nint hMainIcon;
+        public nint pszMainInstruction;
+        public nint pszContent;
+        public uint cButtons;
+        public TASKDIALOG_BUTTON* pButtons;
+        public int nDefaultButton;
+        public uint cRadioButtons;
+        public nint pRadioButtons;
+        public int nDefaultRadioButton;
+        public nint pszVerificationText;
+        public nint pszExpandedInformation;
+        public nint pszExpandedControlText;
+        public nint pszCollapsedControlText;
+        public nint hFooterIcon;
+        public nint pszFooter;
+        public delegate* unmanaged[Stdcall]<nint, uint, nint, nint, nint, int> pfCallback;
+        public nint lpCallbackData;
+        public uint cxWidth;
+    }
+
+    [LibraryImport("comctl32.dll")]
+    private static unsafe partial int TaskDialogIndirect(TASKDIALOGCONFIG* pTaskConfig, int* pnButton, int* pnRadioButton, int* pfVerificationFlagChecked);
+
+    [LibraryImport("user32.dll", EntryPoint = "SendMessageW")]
+    private static partial nint SendMessage(nint hWnd, uint msg, nint wParam, nint lParam);
+
+    [LibraryImport("user32.dll", EntryPoint = "PostMessageW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool PostMessage(nint hWnd, uint msg, nint wParam, nint lParam);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetWindowPos(nint hWnd, nint hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetForegroundWindow(nint hWnd);
+}
