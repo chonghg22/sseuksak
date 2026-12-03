@@ -1,0 +1,74 @@
+name: windows
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "sweeply-windows/**"
+      - "VERSION"
+      - ".github/workflows/windows.yml"
+  pull_request:
+    paths:
+      - "sweeply-windows/**"
+      - "VERSION"
+      - ".github/workflows/windows.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: sweeply-windows
+    env:
+      DOTNET_NOLOGO: "1"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      # CI 러너는 관리자라 심볼릭 링크 시험을 건너뛰지 않는다. 실제 휴지통 시험도 여기서만 돈다.
+      SWEEPLY_REQUIRE_SYMLINKS: "1"
+      SWEEPLY_TEST_REAL_RECYCLE: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: sweeply-windows/global.json
+
+      - name: Build (경고는 오류, 금지 API 분석기 포함)
+        run: dotnet build Sweeply.slnx -c Release
+
+      - name: Test
+        run: dotnet test Sweeply.slnx -c Release --no-build --logger "trx;LogFileName=results.trx" --logger "console;verbosity=normal"
+
+      - name: 금지 API 카나리아(빌드가 RS0030으로 실패해야 통과)
+        run: |
+          $out = dotnet build tests/BannedApiCanary -c Release 2>&1 | Out-String
+          if ($LASTEXITCODE -eq 0) { Write-Error "금지 API를 부르는 카나리아가 빌드되었다 — BannedApiAnalyzers가 동작하지 않음"; exit 1 }
+          if ($out -notmatch 'RS0030') { Write-Host $out; Write-Error "카나리아가 RS0030이 아닌 이유로 실패함"; exit 1 }
+          Write-Host "카나리아가 RS0030으로 실패함(정상)"
+          exit 0
+
+      - name: 읽기 전용 스캔 연기 시험(러너)
+        run: |
+          $exe = "src/Sweeply.Scan/bin/Release/net10.0-windows10.0.19041.0/sweeply-scan.exe"
+          & $exe junk --json | Out-File -Encoding utf8 junk.json
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $j = Get-Content junk.json -Raw | ConvertFrom-Json
+          if (-not $j.readOnly) { Write-Error "readOnly가 아님"; exit 1 }
+          $j.categories | Format-Table id, totalBytes, removableBytes, itemCount
+          & $exe large --json --min-mb 50 | Out-Null
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          & $exe apps --json | Out-Null
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: 시험 결과 올리기
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: sweeply-windows/tests/**/TestResults/*.trx
+          if-no-files-found: ignore

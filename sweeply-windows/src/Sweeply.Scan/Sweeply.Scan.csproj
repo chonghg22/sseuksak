@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Sweeply.Scan</RootNamespace>
+    <AssemblyName>sweeply-scan</AssemblyName>
+    <Description>읽기 전용 스캔 CLI. 아무것도 지우지 않는다.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Sweeply.Core\Sweeply.Core.csproj" />
+  </ItemGroup>
+</Project>

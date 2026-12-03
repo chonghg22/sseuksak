@@ -1,0 +1,225 @@
+using Sweeply.Core.Native;
+
+namespace Sweeply.Core;
+
+/// <summary>
+/// 이 앱에서 파일을 지우거나 휴지통으로 옮기는 유일한 곳(규칙 1). 다른 파일에서 지우기 · 옮기기 API를 부르면
+/// BannedApiAnalyzers가 빌드를 깨뜨린다(<c>BannedSymbols.txt</c>).
+/// <list type="bullet">
+/// <item>바로 삭제(<see cref="Clean"/>)는 정크에만. 정크 스캔 결과의 항목 ID만 받고, 그 항목들의 루트 안만 지운다.</item>
+/// <item>휴지통 이동(<see cref="MoveToRecycleBin"/>)은 사용자 파일(큰 파일)에. 프로필 안(AppData · OneDrive 제외)만 옮긴다.</item>
+/// <item>경로마다 <see cref="PathGuard"/>로 열어 확인하고, <b>확인한 그 핸들로</b> 지운다. 실패한 항목은 건너뛰고 결과에 적는다.</item>
+/// <item>정션 · 심볼릭 링크는 따라가지 않는다: 정크 모드는 링크 자체만 지우고, 휴지통 모드는 건너뛴다.</item>
+/// <item>임의 경로를 받는 공개 입구는 없다.</item>
+/// </list>
+/// </summary>
+public sealed partial class Cleaner
+{
+    public enum Mode { Delete, MoveToRecycleBin }
+
+    private readonly UserLocations _locations;
+    private readonly ITrasher _trasher;
+
+    public Cleaner(UserLocations locations, ITrasher? trasher = null)
+    {
+        _locations = locations;
+        _trasher = trasher ?? new ShellTrasher();
+    }
+
+    /// <summary>정크 정리 때 쓰는 검사기: 고른 항목들의 루트만 허용.</summary>
+    public PathGuard DeleteGuard(IEnumerable<string> roots) =>
+        new(roots, _locations.ProtectedFolders(), _locations.OneDriveRoots);
+
+    /// <summary>휴지통 이동 때 쓰는 검사기: 프로필 안만, AppData · OneDrive는 제외.</summary>
+    public PathGuard TrashGuard() =>
+        new([_locations.Profile], _locations.ProtectedFolders(), _locations.OneDriveRoots,
+            [Path.Combine(_locations.Profile, "AppData")]);
+
+    // ---- 항목 ID 입구 ----
+
+    /// <summary>정크 스캔 결과에서 고른 항목을 바로 지운다. 안내 항목 · 모르는 ID는 건너뛴다.</summary>
+    public CleanReport Clean(IReadOnlySet<string> itemIds, JunkScanResult result, Func<bool>? isCancelled = null)
+    {
+        var report = new CleanReport();
+        var targets = new List<string>();
+        var roots = new List<string>();
+        foreach (var id in itemIds.Order(StringComparer.Ordinal))
+        {
+            var item = result.Item(id);
+            if (item is null)
+            {
+                report.SkippedItems.Add(new(id, "스캔 결과에 없는 항목"));
+                continue;
+            }
+            if (!item.IsRemovable || item.Root is null)
+            {
+                report.SkippedItems.Add(new(item.Name, "지우지 않는 항목(안내만)"));
+                continue;
+            }
+            roots.Add(item.Root);
+            targets.AddRange(item.Targets);
+        }
+        if (targets.Count > 0)
+            report.Merge(Remove(targets, Mode.Delete, DeleteGuard(roots), isCancelled));
+        return report;
+    }
+
+    /// <summary>큰 파일 스캔 결과에서 고른 파일을 휴지통으로 옮긴다.</summary>
+    public CleanReport MoveToRecycleBin(IReadOnlySet<string> fileIds, LargeFileScanResult result, Func<bool>? isCancelled = null)
+    {
+        var report = new CleanReport();
+        var targets = new List<string>();
+        foreach (var id in fileIds.Order(StringComparer.Ordinal))
+        {
+            var f = result.File(id);
+            if (f is null) report.SkippedItems.Add(new(id, "스캔 결과에 없는 항목"));
+            else targets.Add(f.Path);
+        }
+        if (targets.Count > 0)
+            report.Merge(Remove(targets, Mode.MoveToRecycleBin, TrashGuard(), isCancelled));
+        return report;
+    }
+
+    // ---- 경로 단위(내부 전용) ----
+
+    internal CleanReport Remove(IReadOnlyList<string> paths, Mode mode, PathGuard guard, Func<bool>? isCancelled = null)
+    {
+        var report = new CleanReport();
+        var done = new List<string>();
+        foreach (var path in paths)
+        {
+            string display = _locations.Display(path);
+            if (isCancelled?.Invoke() == true)
+            {
+                report.SkippedItems.Add(new(display, "취소됨"));
+                continue;
+            }
+            using var item = guard.Open(path, mode == Mode.Delete ? GuardAccess.Delete : GuardAccess.ReadAttributes, out var rejection);
+            if (item is null)
+            {
+                report.SkippedItems.Add(new(display, rejection.Describe()));
+                continue;
+            }
+            // 같은 항목이 두 번 오거나 이미 지운 폴더 안이면 건너뛴다
+            if (done.Any(d => PathSyntax.IsSameOrUnder(item.FinalPath, d))) continue;
+            done.Add(item.FinalPath);
+
+            if (mode == Mode.Delete) DeleteTopLevel(item, guard, display, report, isCancelled);
+            else TrashTopLevel(item, display, report);
+        }
+        return report;
+    }
+
+    private void DeleteTopLevel(GuardedItem item, PathGuard guard, string display, CleanReport report, Func<bool>? isCancelled)
+    {
+        long before = item.Kind == GuardedKind.ReparsePoint ? 0 : FileWalker.Measure(item.FinalPath).Bytes;
+        var failures = new List<string>();
+        bool ok = DeleteRecursive(item, guard, failures, isCancelled);
+        // 핸들을 닫아야 실제로 사라진다(POSIX 방식이면 이름은 바로 사라진다)
+        item.Dispose();
+        if (ok && FileWalker.Stat(item.FinalPath) is null)
+        {
+            report.ProcessedCount++;
+            report.FreedBytes += before;
+            return;
+        }
+        long remaining = FileWalker.Stat(item.FinalPath) is null ? 0 : FileWalker.Measure(item.FinalPath).Bytes;
+        report.FreedBytes += Math.Max(0, before - remaining);
+        string reason = failures.Count == 0 ? "지우지 못함"
+            : failures.Count == 1 ? failures[0] : $"{failures[0]} 외 {failures.Count - 1}개";
+        report.SkippedItems.Add(new(display, reason));
+    }
+
+    /// <summary>확인한 핸들로 지운다. 폴더는 안을 먼저(자식도 하나하나 PathGuard로 열어 확인) 지운다.</summary>
+    private static bool DeleteRecursive(GuardedItem item, PathGuard guard, List<string> failures, Func<bool>? isCancelled)
+    {
+        if (item.Kind == GuardedKind.Directory)
+        {
+            bool allChildren = true;
+            var children = FileWalker.Children(item.FinalPath);
+            if (children is null)
+            {
+                failures.Add("폴더를 읽을 수 없음(권한 없음)");
+                return false;
+            }
+            foreach (var c in children)
+            {
+                if (isCancelled?.Invoke() == true)
+                {
+                    failures.Add("취소됨");
+                    return false;
+                }
+                using var child = guard.OpenChild(item, c.Name, GuardAccess.Delete, out var rej);
+                if (child is null)
+                {
+                    if (rej == PathRejection.NotFound) continue; // 그 사이에 사라짐
+                    failures.Add(rej.Describe());
+                    allChildren = false;
+                    continue;
+                }
+                if (!DeleteRecursive(child, guard, failures, isCancelled)) allChildren = false;
+            }
+            if (!allChildren) return false;
+        }
+        if (Win32.IsCloudOrOffline(item.Attributes, item.ReparseTag))
+        {
+            failures.Add(PathRejection.CloudFile.Describe());
+            return false;
+        }
+        // 파일 · 빈 폴더 · 링크(정션 · 심볼릭 링크 — 링크만 지워지고 대상은 그대로)
+        int err = DeleteNative.MarkForDeletion(item.Handle);
+        if (err == 0) return true;
+        failures.Add(ReasonFor(err));
+        return false;
+    }
+
+    private void TrashTopLevel(GuardedItem item, string display, CleanReport report)
+    {
+        if (item.Kind == GuardedKind.ReparsePoint)
+        {
+            report.SkippedItems.Add(new(display, "정션 · 링크라 옮기지 않음"));
+            return;
+        }
+        if (item.Kind == GuardedKind.Directory)
+        {
+            report.SkippedItems.Add(new(display, "폴더는 1단계에서 옮기지 않음"));
+            return;
+        }
+        long size = FileWalker.Stat(item.FinalPath)?.Length ?? 0;
+        // ① 휴지통이 정말 있는지 미리 확인한다(꺼진 드라이브 · 용량 초과면 셸이 조용히 영구 삭제할 수 있다)
+        var check = _trasher.CanRecycle(item.FinalPath, size);
+        if (check is not null)
+        {
+            report.SkippedItems.Add(new(display, check));
+            return;
+        }
+        var outcome = _trasher.MoveToRecycleBin(item);
+        switch (outcome.Outcome)
+        {
+            case TrashOutcome.Recycled:
+                report.ProcessedCount++;
+                report.TrashedBytes += size;
+                break;
+            case TrashOutcome.DeletedPermanently:
+                // ③ 휴지통에 들어가지 않았다 — 결과에 분명히 적는다
+                report.ProcessedCount++;
+                report.FreedBytes += size;
+                report.PermanentlyDeleted.Add(display);
+                report.Notes.Add($"{display}: 휴지통에 들어가지 않고 영구 삭제되었습니다.");
+                break;
+            default:
+                report.SkippedItems.Add(new(display, outcome.Reason ?? "휴지통으로 옮기지 못함"));
+                break;
+        }
+    }
+
+    internal static string ReasonFor(int win32Error) => win32Error switch
+    {
+        Win32.ERROR_SHARING_VIOLATION or Win32.ERROR_LOCK_VIOLATION => "사용 중",
+        Win32.ERROR_ACCESS_DENIED => "권한 없음",
+        Win32.ERROR_DIR_NOT_EMPTY => "폴더가 비지 않음",
+        Win32.ERROR_FILENAME_EXCED_RANGE => "경로가 너무 김",
+        Win32.ERROR_FILE_NOT_FOUND or Win32.ERROR_PATH_NOT_FOUND => "항목이 없음",
+        _ => $"오류 {win32Error}",
+    };
+}
