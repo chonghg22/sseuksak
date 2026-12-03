@@ -146,6 +146,35 @@ struct SimulatorRuntimeTests {
         #expect(report.notes[0].contains("최대 8 GB"))
     }
 
+    @Test(arguments: [
+        (Int64(8_000_000_000), Int64?.none, false),          // 잴 수 없음 → 안내하지 않는다
+        (8_000_000_000, 0, true),                            // 0B
+        (8_000_000_000, 1_000_000_000, true),                // 실제 사례(8.84GB 중 약 1GB)와 비슷
+        (8_000_000_000, 3_999_999_999, true),
+        (8_000_000_000, 4_000_000_000, false),               // 딱 절반이면 안내하지 않는다
+        (8_000_000_000, 7_900_000_000, false),
+        (0, 0, false),                                       // 최대치를 모름(지원 끝난 기기만)
+    ])
+    func freedMuchLessThanReportedIsBelowHalf(_ reported: Int64, _ measured: Int64?, _ expected: Bool) {
+        var report = CleanReport()
+        report.simulatorCount = 1
+        report.simulatorReportedBytes = reported
+        report.simulatorMeasuredBytes = measured
+        #expect(report.simulatorFreedMuchLessThanReported == expected)
+        // 정리 기록 안내(notes)에는 넣지 않는다 — 결과 화면 · MCP 요약이 한 번만 붙인다
+        #expect(!Cleaner.simulatorNote(report).contains("AssetsV2"))
+    }
+
+    @Test func assetsNoticeDoesNotPromiseAutomaticCleanup() {
+        // macOS가 그 파일을 언제 · 정말 지우는지는 확인되지 않았으므로 그렇게 말하지 않는다
+        for text in [CleanReport.simulatorAssetsNoticeKO, CleanReport.simulatorAssetsNoticeEN] {
+            #expect(text.contains("/System/Library/AssetsV2"))
+            for promise in ["필요할 때", "자동으로", "정리해요", "automatically", "will be", "reclaim"] {
+                #expect(!text.contains(promise))
+            }
+        }
+    }
+
     @Test func waitsForXcodeToFinishDeletingBeforeMeasuring() throws {
         let fake = FakeSimctl()
         fake.runtimeVanishesAfterReads = 3 // simctl은 바로 돌아오고 런타임은 잠시 "Deleting"으로 남는다

@@ -163,8 +163,9 @@ public final class Cleaner: @unchecked Sendable {
             return "시뮬레이터 \(report.simulatorCount)개를 Xcode(simctl)로 정리했어요. 실제 확보량은 잴 수 없었어요.\(reported) 디스크 여유 공간에서 확인하세요."
         }
         let pending = report.simulatorStillDeleting ? " Xcode가 아직 지우는 중이라 나중에 더 늘 수 있어요." : ""
+        // 최대치보다 훨씬 덜 비워졌을 때의 Apple 원본 파일 안내는 결과 화면 · MCP 요약이 따로 붙인다
+        // (`CleanReport.simulatorFreedMuchLessThanReported`)
         return "시뮬레이터 \(report.simulatorCount)개를 Xcode(simctl)로 정리했어요. 정리 전후 디스크 여유가 \(formatBytes(measured)) 늘었어요.\(pending)\(reported)"
-            + " Apple 원본 파일이 /System/Library/AssetsV2에 남으면 표시보다 덜 비워져요."
     }
 
     /// 큰 파일 스캔 결과에서 고른 파일을 휴지통으로 옮긴다.
