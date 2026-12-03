@@ -7,6 +7,7 @@ public struct MCPEnvironment: Sendable {
     public var locations: UserLocations
     /// 지우기 · 휴지통 이동은 모두 이것을 거친다(`PathGuard` 검사).
     public var cleaner: Cleaner
+    public var simctl: (any Simctl)?
     /// 지우기 직전에 사람에게 묻는다.
     public var confirmer: Confirmer
     /// 앱 번들 경로(실제 경로)를 받아 그 안의 프로그램이 실행 중인지 알려 준다.
@@ -25,9 +26,11 @@ public struct MCPEnvironment: Sendable {
                 isAppRunning: @escaping @Sendable (String) -> Bool = RunningApps.isRunning(appPath:),
                 now: @escaping @Sendable () -> Date = { Date() },
                 scanLifetime: TimeInterval = 30 * 60, tokenLifetime: TimeInterval = 5 * 60,
-                confirmationTimeout: TimeInterval = 40, cancelCooldown: TimeInterval = 10) {
+                confirmationTimeout: TimeInterval = 40, cancelCooldown: TimeInterval = 10,
+                simctl: (any Simctl)? = nil) {
         self.locations = locations
         self.cleaner = cleaner
+        self.simctl = simctl
         self.confirmer = confirmer
         self.isAppRunning = isAppRunning
         self.now = now

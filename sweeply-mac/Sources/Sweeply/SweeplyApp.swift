@@ -95,16 +95,43 @@ enum Services {
         return UserLocations.current
     }()
 
+    /// 시뮬레이터 런타임 목록 · 삭제(`xcrun simctl`). 가짜 홈으로 띄웠을 때는 가짜 홈 안의
+    /// `.sweeply-simctl/*.json`을 읽기만 하고, 지우는 명령은 늘 거부한다(실제 런타임을 건드리지 않는다).
+    static let simctl: (any Simctl)? = {
+        if let fake = LaunchOptions.fakeHome {
+            return FixtureSimctl(folder: fake.appendingPathComponent(".sweeply-simctl", isDirectory: true))
+        }
+        return SystemSimctl()
+    }()
+
     /// 실제 정리기. 지우기 · 휴지통 이동은 모두 이것을 거친다.
     /// 가짜 홈으로 띄웠을 때는 실제 휴지통 대신 가짜 홈 안의 휴지통 폴더로 옮긴다.
     static let cleaner: Cleaner = {
         if LaunchOptions.fakeHome != nil {
-            return Cleaner(locations: locations, trasher: FolderTrasher(folder: locations.trash))
+            return Cleaner(locations: locations, trasher: FolderTrasher(folder: locations.trash), simctl: simctl)
         }
-        let cleaner = Cleaner(locations: locations)
+        let cleaner = Cleaner(locations: locations, simctl: simctl)
         cleaner.appLeftovers = .live()
         return cleaner
     }()
+}
+
+/// 가짜 홈 화면 확인용 simctl: 저장해 둔 JSON을 돌려줄 뿐 아무것도 지우지 않는다.
+struct FixtureSimctl: Simctl {
+    let folder: URL
+
+    func run(_ command: SimctlCommand) throws -> Data {
+        let name: String
+        switch command {
+        case .runtimes: name = "runtimes"
+        case .matches: name = "matches"
+        case .devices: name = "devices"
+        case .sdks: name = "sdks"
+        case .deleteRuntime, .deleteUnavailable:
+            throw CocoaError(.featureUnsupported, userInfo: [NSLocalizedDescriptionKey: "가짜 홈 확인 모드에서는 지우지 않음"])
+        }
+        return try Data(contentsOf: folder.appendingPathComponent("\(name).json"))
+    }
 }
 
 /// 가짜 홈 확인용 휴지통: 가짜 홈의 `.Trash` 폴더로 옮긴다(실제 휴지통을 건드리지 않는다).
@@ -130,6 +157,7 @@ struct FolderTrasher: Trasher {
 /// - `-fakeHome <폴더>`: 이름에 `sweeply-fake-home`이 든 폴더를 홈으로 쓴다(시험용 가짜 홈)
 /// - `-previewState cleaning|done|largeFilesWaiting`: 지우지 않고 그 상태 화면만 보여 준다
 /// - `-previewSheet confirm`: 스캔이 끝나면 정리 확인 시트를 띄운다(지우려면 직접 눌러야 한다)
+/// - `-previewSelect simulatorRuntimes,…`: 가짜 홈에서만, 그 분류의 항목을 미리 골라 둔다(지우지 않는다)
 enum LaunchOptions {
     private static var defaults: UserDefaults { .standard }
 
