@@ -1,0 +1,244 @@
+using Microsoft.Win32;
+using Sweeply.Core.Native;
+
+namespace Sweeply.Core;
+
+/// <summary>레지스트리 Uninstall 키 하나에서 읽은 값(시험에서 가짜로 넣을 수 있게 분리).</summary>
+public sealed record UninstallRecord
+{
+    public required AppSource Source { get; init; }
+    public required string KeyName { get; init; }
+    public string? DisplayName { get; init; }
+    public string? DisplayVersion { get; init; }
+    public string? Publisher { get; init; }
+    public string? InstallLocation { get; init; }
+    public string? UninstallString { get; init; }
+    public string? QuietUninstallString { get; init; }
+    public int SystemComponent { get; init; }
+    public string? ParentKeyName { get; init; }
+    public string? ReleaseType { get; init; }
+    public int? EstimatedSizeKb { get; init; }
+    public int WindowsInstaller { get; init; }
+}
+
+public sealed record PackageRecord
+{
+    public required string FullName { get; init; }
+    public required string FamilyName { get; init; }
+    public required string DisplayName { get; init; }
+    public string? Publisher { get; init; }
+    public string? Version { get; init; }
+    public string? InstallLocation { get; init; }
+    public bool IsFramework { get; init; }
+    public bool IsResourcePackage { get; init; }
+    public bool NonRemovable { get; init; }
+}
+
+/// <summary>
+/// 설치된 앱 목록(읽기 전용). Win32: HKLM 64 · HKLM 32(WOW6432Node) · HKCU의 Uninstall 키. MSIX: 현재 사용자 패키지.
+/// 아무것도 실행하지 않는다 — 제거 명령은 어떻게 실행할 수 있는지만 분류한다.
+/// </summary>
+public static class AppInventory
+{
+    private const string UninstallKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall";
+
+    public static AppInventoryResult Scan(bool includeMsix = true)
+    {
+        var errors = new List<string>();
+        var records = new List<UninstallRecord>();
+        records.AddRange(ReadUninstallKeys(RegistryHive.LocalMachine, RegistryView.Registry64, AppSource.win32Machine64, errors));
+        records.AddRange(ReadUninstallKeys(RegistryHive.LocalMachine, RegistryView.Registry32, AppSource.win32Machine32, errors));
+        records.AddRange(ReadUninstallKeys(RegistryHive.CurrentUser, RegistryView.Default, AppSource.win32User, errors));
+        var packages = includeMsix ? ReadPackages(errors) : [];
+        return new AppInventoryResult { ScannedAt = DateTimeOffset.Now, Apps = Build(records, packages), Errors = errors };
+    }
+
+    /// <summary>걸러 내고(시스템 구성 요소 · 업데이트 · 제거 명령 없음) 같은 이름을 묶는다.</summary>
+    public static List<AppEntry> Build(IEnumerable<UninstallRecord> records, IEnumerable<PackageRecord> packages)
+    {
+        var apps = new List<AppEntry>();
+        var byName = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var r in records)
+        {
+            if (string.IsNullOrWhiteSpace(r.DisplayName)) continue;
+            if (r.SystemComponent == 1) continue;
+            if (!string.IsNullOrEmpty(r.ParentKeyName)) continue;
+            if (r.ReleaseType is { } rt && (rt.Contains("Update", StringComparison.OrdinalIgnoreCase)
+                                            || rt.Contains("Hotfix", StringComparison.OrdinalIgnoreCase)
+                                            || rt.Contains("Security", StringComparison.OrdinalIgnoreCase))) continue;
+            if (string.IsNullOrWhiteSpace(r.UninstallString)) continue;
+
+            var (kind, note) = ClassifyUninstall(r.UninstallString!, r.WindowsInstaller == 1);
+            string dedupeKey = r.DisplayName!.Trim() + "\u0000" + (r.Publisher ?? "").Trim();
+            if (byName.TryGetValue(dedupeKey, out var idx))
+            {
+                // 64/32비트 양쪽(또는 HKLM · HKCU)에 같은 이름: 하나로 묶고 출처만 더한다
+                var existing = apps[idx];
+                apps[idx] = existing with { AlsoIn = existing.AlsoIn.Append(r.Source).Distinct().ToList() };
+                continue;
+            }
+            byName[dedupeKey] = apps.Count;
+            apps.Add(new AppEntry
+            {
+                Id = $"{r.Source}:{r.KeyName}",
+                Name = r.DisplayName!.Trim(),
+                Publisher = r.Publisher?.Trim(),
+                Version = r.DisplayVersion?.Trim(),
+                Source = r.Source,
+                InstallLocation = string.IsNullOrWhiteSpace(r.InstallLocation) ? null : r.InstallLocation.Trim().Trim('"'),
+                EstimatedSize = r.EstimatedSizeKb is > 0 ? r.EstimatedSizeKb.Value * 1024L : null,
+                UninstallKind = kind,
+                UninstallNote = note,
+            });
+        }
+        foreach (var p in packages)
+        {
+            if (p.IsFramework || p.IsResourcePackage) continue;
+            apps.Add(new AppEntry
+            {
+                Id = $"msix:{p.FullName}",
+                Name = p.DisplayName,
+                Publisher = p.Publisher,
+                Version = p.Version,
+                Source = AppSource.msix,
+                InstallLocation = p.InstallLocation,
+                UninstallKind = p.NonRemovable ? UninstallKind.none : UninstallKind.msixPackage,
+                UninstallNote = p.NonRemovable ? "Windows가 제거를 막은 앱" : null,
+            });
+        }
+        apps.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase));
+        return apps;
+    }
+
+    /// <summary>
+    /// 제거 명령을 셸 없이 실행할 수 있는지 분류한다(실행은 하지 않는다).
+    /// <c>CommandLineToArgvW</c> 규칙으로 실행 파일과 인자로 나누고, 실제로 있는 <c>.exe</c>이거나 msiexec이면 실행 가능.
+    /// <c>cmd</c> · <c>rundll32</c> · <c>powershell</c> · 스크립트처럼 해석이 필요한 형식은 직접 제거 안내만.
+    /// </summary>
+    public static (UninstallKind Kind, string? Note) ClassifyUninstall(string uninstallString, bool windowsInstaller,
+        Func<string, bool>? fileExists = null)
+    {
+        fileExists ??= File.Exists;
+        var s = Environment.ExpandEnvironmentVariables(uninstallString.Trim());
+        var args = Win32.SplitCommandLine(s);
+        if (args.Length == 0 || string.IsNullOrWhiteSpace(args[0])) return (UninstallKind.manual, "제거 명령을 해석할 수 없음");
+        var exe = args[0];
+        var file = Path.GetFileName(exe);
+        if (file.Equals("msiexec.exe", StringComparison.OrdinalIgnoreCase) || file.Equals("msiexec", StringComparison.OrdinalIgnoreCase))
+            return (UninstallKind.msiexec, null);
+        string[] interpreters = ["cmd.exe", "cmd", "rundll32.exe", "rundll32", "powershell.exe", "powershell", "pwsh.exe", "pwsh",
+            "wscript.exe", "cscript.exe", "mshta.exe", "regsvr32.exe"];
+        if (interpreters.Contains(file, StringComparer.OrdinalIgnoreCase))
+            return (UninstallKind.manual, $"해석이 필요한 형식({file})이라 직접 제거하세요");
+        if (!exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            return (UninstallKind.manual, "실행 파일(.exe)이 아님");
+        if (!Path.IsPathFullyQualified(exe)) return (UninstallKind.manual, "실행 파일 경로가 절대 경로가 아님");
+        if (!fileExists(exe)) return (UninstallKind.manual, "제거 프로그램 파일이 없음");
+        _ = windowsInstaller;
+        return (UninstallKind.executable, null);
+    }
+
+    private static List<UninstallRecord> ReadUninstallKeys(RegistryHive hive, RegistryView view, AppSource source, List<string> errors)
+    {
+        var list = new List<UninstallRecord>();
+        try
+        {
+            using var baseKey = RegistryKey.OpenBaseKey(hive, view);
+            using var key = baseKey.OpenSubKey(UninstallKey);
+            if (key is null) return list;
+            foreach (var name in key.GetSubKeyNames())
+            {
+                try
+                {
+                    using var k = key.OpenSubKey(name);
+                    if (k is null) continue;
+                    list.Add(new UninstallRecord
+                    {
+                        Source = source,
+                        KeyName = name,
+                        DisplayName = k.GetValue("DisplayName") as string,
+                        DisplayVersion = k.GetValue("DisplayVersion") as string,
+                        Publisher = k.GetValue("Publisher") as string,
+                        InstallLocation = k.GetValue("InstallLocation") as string,
+                        UninstallString = k.GetValue("UninstallString") as string,
+                        QuietUninstallString = k.GetValue("QuietUninstallString") as string,
+                        SystemComponent = k.GetValue("SystemComponent") is int sc ? sc : 0,
+                        ParentKeyName = k.GetValue("ParentKeyName") as string,
+                        ReleaseType = k.GetValue("ReleaseType") as string,
+                        EstimatedSizeKb = k.GetValue("EstimatedSize") is int es ? es : null,
+                        WindowsInstaller = k.GetValue("WindowsInstaller") is int wi ? wi : 0,
+                    });
+                }
+                catch (Exception e) when (e is System.Security.SecurityException or UnauthorizedAccessException or IOException)
+                {
+                    errors.Add($"{source}\\{name}: 읽을 수 없음");
+                }
+            }
+        }
+        catch (Exception e) when (e is System.Security.SecurityException or UnauthorizedAccessException or IOException)
+        {
+            errors.Add($"{source}: {e.Message}");
+        }
+        return list;
+    }
+
+    private static List<PackageRecord> ReadPackages(List<string> errors)
+    {
+        var list = new List<PackageRecord>();
+        try
+        {
+            var pm = new Windows.Management.Deployment.PackageManager();
+            foreach (var p in pm.FindPackagesForUser(""))
+            {
+                try
+                {
+                    var v = p.Id.Version;
+                    string? location = null;
+                    try { location = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041) ? p.InstalledPath : null; }
+                    catch (Exception) { /* 설치 위치를 못 읽는 패키지가 있다 */ }
+                    list.Add(new PackageRecord
+                    {
+                        FullName = p.Id.FullName,
+                        FamilyName = p.Id.FamilyName,
+                        DisplayName = SafeDisplayName(p),
+                        Publisher = SafePublisher(p),
+                        Version = $"{v.Major}.{v.Minor}.{v.Build}.{v.Revision}",
+                        InstallLocation = location,
+                        IsFramework = p.IsFramework,
+                        IsResourcePackage = p.IsResourcePackage,
+                        NonRemovable = SafeNonRemovable(p),
+                    });
+                }
+                catch (Exception e)
+                {
+                    errors.Add($"msix: {e.GetType().Name}");
+                }
+            }
+        }
+        catch (Exception e)
+        {
+            errors.Add($"msix 목록을 읽을 수 없음: {e.Message}");
+        }
+        return list;
+    }
+
+    private static string SafeDisplayName(Windows.ApplicationModel.Package p)
+    {
+        try { if (!string.IsNullOrWhiteSpace(p.DisplayName)) return p.DisplayName; }
+        catch (Exception) { }
+        return p.Id.Name;
+    }
+
+    private static string? SafePublisher(Windows.ApplicationModel.Package p)
+    {
+        try { return string.IsNullOrWhiteSpace(p.PublisherDisplayName) ? null : p.PublisherDisplayName; }
+        catch (Exception) { return null; }
+    }
+
+    private static bool SafeNonRemovable(Windows.ApplicationModel.Package p)
+    {
+        // Windows SDK 투영에 Package.IsNonRemovable이 없다. 시스템 서명 패키지(Windows 구성 요소)를 "제거 불가"로 본다(근삿값).
+        try { return p.SignatureKind == Windows.ApplicationModel.PackageSignatureKind.System; }
+        catch (Exception) { return false; }
+    }
+}

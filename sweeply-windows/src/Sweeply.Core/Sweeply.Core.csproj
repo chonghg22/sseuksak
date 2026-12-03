@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Sweeply.Core</RootNamespace>
+    <AssemblyName>Sweeply.Core</AssemblyName>
+    <Description>Sweeply Windows 엔진(UI 없음): PathGuard · Cleaner · 스캐너</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Sweeply.Core.Tests" />
+  </ItemGroup>
+</Project>

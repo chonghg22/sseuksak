@@ -1,0 +1,34 @@
+M:System.IO.File.Delete(System.String);지우기는 Cleaner만 한다(Sweeply.Core/Cleaning)
+M:System.IO.File.Move(System.String,System.String);옮기기는 Cleaner만 한다
+M:System.IO.File.Move(System.String,System.String,System.Boolean);옮기기는 Cleaner만 한다
+M:System.IO.File.Replace(System.String,System.String,System.String);덮어쓰기 금지
+M:System.IO.File.Replace(System.String,System.String,System.String,System.Boolean);덮어쓰기 금지
+M:System.IO.Directory.Delete(System.String);지우기는 Cleaner만 한다
+M:System.IO.Directory.Delete(System.String,System.Boolean);지우기는 Cleaner만 한다
+M:System.IO.Directory.Move(System.String,System.String);옮기기는 Cleaner만 한다
+M:System.IO.FileSystemInfo.Delete;지우기는 Cleaner만 한다
+M:System.IO.FileInfo.Delete;지우기는 Cleaner만 한다
+M:System.IO.DirectoryInfo.Delete;지우기는 Cleaner만 한다
+M:System.IO.DirectoryInfo.Delete(System.Boolean);지우기는 Cleaner만 한다
+M:System.IO.FileInfo.MoveTo(System.String);옮기기는 Cleaner만 한다
+M:System.IO.FileInfo.MoveTo(System.String,System.Boolean);옮기기는 Cleaner만 한다
+M:System.IO.DirectoryInfo.MoveTo(System.String);옮기기는 Cleaner만 한다
+M:System.IO.FileInfo.Replace(System.String,System.String);덮어쓰기 금지
+M:System.IO.FileInfo.Replace(System.String,System.String,System.Boolean);덮어쓰기 금지
+F:System.IO.FileOptions.DeleteOnClose;닫을 때 지우기 금지
+T:Microsoft.VisualBasic.FileIO.FileSystem;지우기 · 휴지통은 Cleaner만 한다
+M:System.Diagnostics.Process.Start;프로세스 실행 금지(언인스톨러 실행기는 2단계에서 따로 허용)
+M:System.Diagnostics.Process.Start(System.String);프로세스 실행 금지
+M:System.Diagnostics.Process.Start(System.String,System.String);프로세스 실행 금지
+M:System.Diagnostics.Process.Start(System.String,System.Collections.Generic.IEnumerable{System.String});프로세스 실행 금지
+M:System.Diagnostics.Process.Start(System.Diagnostics.ProcessStartInfo);프로세스 실행 금지
+M:System.Diagnostics.Process.Start(System.String,System.String,System.Security.SecureString,System.String);프로세스 실행 금지
+M:System.Diagnostics.Process.Start(System.String,System.String,System.String,System.Security.SecureString,System.String);프로세스 실행 금지
+T:Windows.Storage.StorageFile;WinRT 파일 API(DeleteAsync · MoveAsync · RenameAsync)는 쓰지 않는다
+T:Windows.Storage.StorageFolder;WinRT 폴더 API(DeleteAsync · RenameAsync)는 쓰지 않는다
+T:Windows.Storage.IStorageItem;WinRT 항목 지우기 · 이름 바꾸기는 쓰지 않는다
+T:Windows.Storage.IStorageFile;WinRT 파일 옮기기 · 바꾸기는 쓰지 않는다
+M:Windows.Management.Deployment.PackageManager.RemovePackageAsync(System.String);앱 제거는 2단계 제거 실행기에서만
+M:Windows.Management.Deployment.PackageManager.RemovePackageAsync(System.String,Windows.Management.Deployment.RemovalOptions);앱 제거는 2단계 제거 실행기에서만
+M:Windows.Management.Deployment.PackageManager.DeprovisionPackageForAllUsersAsync(System.String);앱 제거는 2단계 제거 실행기에서만
+M:System.IO.File.Copy(System.String,System.String,System.Boolean);덮어쓰기 금지
