@@ -77,7 +77,9 @@ public sealed class ShellTrasher : ITrasher
             op.PerformOperations();
             if (op.GetAnyOperationsAborted()) return new(TrashOutcome.Failed, "취소됨");
             if (!sink.Called) return new(TrashOutcome.Failed, "결과를 확인할 수 없음");
-            if (sink.Result != 0) return new(TrashOutcome.Failed, HResultReason(sink.Result));
+            // 성공 HRESULT에는 COPYENGINE_S_*(예: 0x00270008)도 있다 — 음수만 실패
+            if (sink.Result < 0) return new(TrashOutcome.Failed, HResultReason(sink.Result));
+            if (FileWalker.Stat(path) is not null) return new(TrashOutcome.Failed, "옮겨지지 않음(원래 자리에 남아 있음)");
             return sink.Recycled ? new(TrashOutcome.Recycled) : new(TrashOutcome.DeletedPermanently);
         }
         catch (COMException e)
