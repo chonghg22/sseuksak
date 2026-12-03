@@ -241,7 +241,11 @@ public sealed partial class Cleaner
             report.SkippedItems.Add(new(display, "폴더는 1단계에서 옮기지 않음"));
             return;
         }
-        long size = FileWalker.Stat(item.FinalPath)?.Length ?? 0;
+        if (FileWalker.Stat(item.FinalPath)?.Length is not { } size)
+        {
+            report.SkippedItems.Add(new(display, "파일 크기를 확인할 수 없어 옮기지 않음"));
+            return;
+        }
         // ① 휴지통이 정말 있는지 미리 확인한다(꺼진 드라이브 · 용량 초과면 셸이 조용히 영구 삭제할 수 있다)
         var check = _trasher.CanRecycle(item.FinalPath, size);
         if (check is not null)

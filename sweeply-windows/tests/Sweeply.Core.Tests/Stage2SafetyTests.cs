@@ -134,6 +134,29 @@ public class RecycleSwapTests
     }
 }
 
+/// <summary>실제 셸 휴지통(CI 전용). 셸이 지우기 직전(PreDeleteItem)에 바꿔치기를 잡아 그 항목을 취소하는지.</summary>
+public class ShellPreDeleteTests
+{
+    [Fact]
+    public void SwapAfterFinalVerifyIsVetoedInsideTheShell_CIOnly()
+    {
+        if (Environment.GetEnvironmentVariable("SWEEPLY_TEST_REAL_RECYCLE") != "1")
+            Assert.Skip("실제 셸 시험은 CI에서만(SWEEPLY_TEST_REAL_RECYCLE=1)");
+        using var fp = new FakeProfile();
+        var file = fp.Write(fp.P(@"Downloads\movie.mkv"), "original");
+        var guard = new Cleaner(fp.Locations).TrashGuard();
+        using var item = guard.Open(file, GuardAccess.ReadAttributes, out var rej);
+        Assert.NotNull(item);
+        var result = new ShellTrasher
+        {
+            BeforePerform = i => { File.Delete(i.FinalPath); File.WriteAllText(i.FinalPath, "swapped-in"); },
+        }.MoveToRecycleBin(item!);
+        Assert.Equal(TrashOutcome.Failed, result.Outcome);
+        Assert.Matches("바꿔치기|바뀜|다름", result.Reason);
+        Assert.Equal("swapped-in", File.ReadAllText(file)); // 바꿔친 파일은 휴지통으로 가지 않았다
+    }
+}
+
 public class RecyclePolicyTests
 {
     private const string Guid1 = "{11111111-2222-3333-4444-555555555555}";
@@ -166,6 +189,19 @@ public class RecyclePolicyTests
         Assert.Contains("영구 삭제", p.SkipReason(Total / 50));
         var zero = RecycleBinPolicy.Evaluate(Guid1, Total, Reg((RegistryHive.CurrentUser, RecycleBinPolicy.PolicyKey, "RecycleBinSize", 0)));
         Assert.True(zero.Disabled);
+    }
+
+    [Fact]
+    public void RecycleBinSizeUsesTheSmallerOfMachineAndUserPolicy()
+    {
+        var p = RecycleBinPolicy.Evaluate(Guid1, Total, Reg((RegistryHive.CurrentUser, RecycleBinPolicy.PolicyKey, "RecycleBinSize", 10),
+            (RegistryHive.LocalMachine, RecycleBinPolicy.PolicyKey, "RecycleBinSize", 1)));
+        Assert.Equal(Total / 100, p.MaxCapacityBytes);
+        Assert.Contains("HKLM", p.CapacitySource);
+        var q = RecycleBinPolicy.Evaluate(Guid1, Total, Reg((RegistryHive.CurrentUser, RecycleBinPolicy.PolicyKey, "RecycleBinSize", 2),
+            (RegistryHive.LocalMachine, RecycleBinPolicy.PolicyKey, "RecycleBinSize", 30)));
+        Assert.Equal(Total / 100 * 2, q.MaxCapacityBytes);
+        Assert.Contains("HKCU", q.CapacitySource);
     }
 
     [Fact]
@@ -206,7 +242,7 @@ public class RecyclePolicyTests
         var ids = scan.Files.Select(f => f.Id).ToHashSet();
 
         var noRecycle = new ShellTrasher((hive, key, name) =>
-            hive == RegistryHive.CurrentUser && key == RecycleBinPolicy.PolicyKey && name == "NoRecycleFiles" ? 1 : null);
+            hive == RegistryHive.CurrentUser && key == RecycleBinPolicy.PolicyKey && name == "NoRecycleFiles" ? 1 : null) { DryRun = true };
         var r1 = new Cleaner(fp.Locations, noRecycle).MoveToRecycleBin(ids, scan);
         Assert.Equal(0, r1.ProcessedCount);
         Assert.Equal(2, r1.SkippedItems.Count);
@@ -215,7 +251,7 @@ public class RecyclePolicyTests
         // 볼륨 최대 크기 1MB: 큰 파일만 건너뛴다(작은 파일은 사전 확인을 통과 — 그러면 셸을 부르게 되므로 큰 파일만 고른다)
         var tiny = new ShellTrasher((hive, key, name) =>
             hive == RegistryHive.CurrentUser && key.StartsWith(RecycleBinPolicy.BitBucketKey + @"\Volume\", StringComparison.Ordinal)
-            && name == "MaxCapacity" ? 1 : null);
+            && name == "MaxCapacity" ? 1 : null) { DryRun = true }; // 판정이 회귀해도 셸은 부르지 않는다
         var bigId = scan.Files.Single(f => f.Path == big).Id;
         var r2 = new Cleaner(fp.Locations, tiny).MoveToRecycleBin(new HashSet<string> { bigId }, scan);
         Assert.Equal(0, r2.ProcessedCount);
@@ -325,6 +361,64 @@ public class RecursiveSwapTests
 
 public class CloudSyncRootTests
 {
+    /// <summary>
+    /// 회귀(리뷰 B1): 실제 앱이 위치 목록을 만드는 길(<c>UserLocations.Build</c> — <see cref="UserLocations.Current"/>가 쓰는 바로 그 함수)에
+    /// 동기화 루트가 들어가는지. 동기화 루트 찾기 함수를 시험이 직접 부르지 않는다.
+    /// </summary>
+    [Fact]
+    public void RealAppLocationPathIncludesNonPlaceholderSyncRoots()
+    {
+        using var fp = new FakeProfile();
+        var myDrive = fp.P("My Drive"); // Google Drive 미러(보통 파일 — placeholder 아님)
+        var bigInDrive = fp.Write(Path.Combine(myDrive, "영상.mp4"), new string('g', 5000));
+        var dropbox = fp.P(@"Documents\DB");
+        var bigInDropbox = fp.Write(Path.Combine(dropbox, "big.bin"), new string('d', 5000));
+        fp.Write(fp.Roaming(@"Dropbox\info.json"), "{\"personal\":{\"path\":" + System.Text.Json.JsonSerializer.Serialize(dropbox) + "}}");
+        var registered = fp.P("Contoso Sync");
+        var bigInRegistered = fp.Write(Path.Combine(registered, "big.bin"), new string('r', 5000));
+        var normal = fp.Write(fp.P(@"Downloads\movie.mkv"), new string('n', 5000));
+
+        var loc = UserLocations.Build(fp.Profile, fp.Local(""), fp.Roaming(""), fp.Local("Temp"), fp.Locations.KnownFolders,
+            new Dictionary<string, string>(), registeredSyncRoots: [registered], isRealUser: false);
+        foreach (var expect in new[] { myDrive, dropbox, registered })
+            Assert.Contains(loc.CloudRoots, r => string.Equals(r, expect, StringComparison.OrdinalIgnoreCase));
+
+        // 큰 파일 스캔에서 빠지고, 휴지통 대상이 되지 않는다
+        var scan = new LargeFileScanner(loc, minimumSize: 1000).Scan();
+        Assert.Equal(normal, Assert.Single(scan.Files).Path);
+        var cleaner = new Cleaner(loc, new FakeTrasher(fp.Area.Dir("bin")));
+        var r = cleaner.Remove([bigInDrive, bigInDropbox, bigInRegistered], Cleaner.Mode.MoveToRecycleBin, cleaner.TrashGuard());
+        Assert.Equal(0, r.ProcessedCount);
+        Assert.All(r.SkippedItems, s => Assert.Equal(PathRejection.CloudSyncFolder.Describe(), s.Reason));
+        Assert.True(File.Exists(bigInDrive) && File.Exists(bigInDropbox) && File.Exists(bigInRegistered));
+    }
+
+    /// <summary>
+    /// 회귀(리뷰 B1, 실제 PC · 읽기 전용): <see cref="UserLocations.Current"/>가 이 PC에 등록된 모든 동기화 루트(SyncRootManager — 시험이 직접 읽음)와
+    /// 프로필 바로 아래의 잘 알려진 동기화 폴더를 품는지.
+    /// </summary>
+    [Fact]
+    public void CurrentUserLocationsIncludeEveryRegisteredSyncRoot_ReadOnly()
+    {
+        var expected = new List<string>();
+        using (var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
+        using (var mgr = hklm.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\SyncRootManager"))
+        {
+            foreach (var id in mgr?.GetSubKeyNames() ?? [])
+            {
+                using var users = mgr!.OpenSubKey(id + @"\UserSyncRoots");
+                foreach (var sid in users?.GetValueNames() ?? [])
+                    if (users!.GetValue(sid) is string p && p.Length > 3) expected.Add(p.TrimEnd('\\'));
+            }
+        }
+        var profile = UserLocations.Current.Profile;
+        foreach (var name in new[] { "My Drive", "Google Drive", "Dropbox", "Box", "iCloudDrive" })
+            if (Directory.Exists(Path.Combine(profile, name))) expected.Add(Path.Combine(profile, name));
+        var missing = expected.Where(e => !UserLocations.Current.CloudRoots.Contains(e, StringComparer.OrdinalIgnoreCase)).ToList();
+        Assert.True(missing.Count == 0, "실제 앱 위치 목록에 빠진 동기화 루트: " + string.Join(", ", missing));
+        Assert.Contains(UserLocations.Current.CloudRoots, r => r.EndsWith("OneDrive", StringComparison.OrdinalIgnoreCase));
+    }
+
     [Fact]
     public void FindsDropboxGoogleDriveICloudBoxAndRegisteredRoots()
     {

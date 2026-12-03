@@ -143,6 +143,9 @@ internal sealed partial class ShellTrasher : ITrasher
     /// <summary>시험 훅: 셸 항목을 만든 뒤, 마지막 확인 바로 전에 부른다(바꿔치기 흉내).</summary>
     internal Action<GuardedItem>? BeforeFinalVerify { get; init; }
 
+    /// <summary>시험 훅: 마지막 확인을 통과한 뒤 PerformOperations 바로 전에 부른다(셸 안 확인 <c>PreDeleteItem</c> 시험용).</summary>
+    internal Action<GuardedItem>? BeforePerform { get; init; }
+
     /// <summary>시험: 마지막 확인까지 하고 셸 작업(PerformOperations)은 부르지 않는다.</summary>
     internal bool DryRun { get; init; }
 
@@ -180,7 +183,7 @@ internal sealed partial class ShellTrasher : ITrasher
             if (hr < 0) return new(TrashOutcome.Failed, HResultReason(hr));
             hr = SHCreateItemFromParsingName(item.FinalPath, 0, typeof(IShellItem).GUID, out shellItem);
             if (hr < 0 || shellItem is null) return new(TrashOutcome.Failed, $"셸 항목을 만들 수 없음(0x{hr:X8})");
-            var sink = new Sink();
+            var sink = new Sink(item);
             hr = op.DeleteItem(shellItem, sink);
             if (hr < 0) return new(TrashOutcome.Failed, HResultReason(hr));
 
@@ -189,26 +192,30 @@ internal sealed partial class ShellTrasher : ITrasher
             if (RecycleIdentity.Verify(item) is { } mismatch) return new(TrashOutcome.Failed, mismatch);
             if (DryRun) return new(TrashOutcome.Failed, "시험: 셸 작업을 부르지 않음");
 
+            BeforePerform?.Invoke(item);
             int perform = op.PerformOperations();
-            if (op.GetAnyOperationsAborted(out bool aborted) >= 0 && aborted) return new(TrashOutcome.Failed, "취소됨");
+            bool aborted = op.GetAnyOperationsAborted(out bool ab) >= 0 && ab;
+
+            // ③ 어떤 결과든 먼저 검사한 핸들이 지금 어디를 가리키는지로 판정한다(경로가 아니라 객체 기준).
+            //    셸이 일부를 처리한 뒤 실패를 돌려줘도 실제로 일어난 일을 보고한다.
+            var where = RecycleIdentity.Locate(item, out var now);
+            if (where == RecycleIdentity.Where.RecycleBin) return new(TrashOutcome.Recycled);
+            if (where == RecycleIdentity.Where.Gone) return new(TrashOutcome.DeletedPermanently);
+            if (sink.Vetoed is { } veto) return new(TrashOutcome.Failed, veto);
+            if (where == RecycleIdentity.Where.Elsewhere) return new(TrashOutcome.Failed, $"휴지통이 아닌 곳으로 옮겨짐: {now}");
+            // 검사한 파일은 원래 자리에 그대로 있다
+            if (aborted) return new(TrashOutcome.Failed, "취소됨");
             // 성공 HRESULT에는 COPYENGINE_S_*(예: 0x00270008)도 있다 — 음수만 실패
             if (sink.Called && sink.Result < 0) return new(TrashOutcome.Failed, HResultReason(sink.Result));
             if (perform < 0) return new(TrashOutcome.Failed, HResultReason(perform));
             if (!sink.Called) return new(TrashOutcome.Failed, "결과를 확인할 수 없음");
-
-            // ③ 검사한 핸들이 지금 어디를 가리키는지로 판정한다(경로가 아니라 객체 기준)
-            return RecycleIdentity.Locate(item, out var now) switch
-            {
-                RecycleIdentity.Where.RecycleBin => new(TrashOutcome.Recycled),
-                RecycleIdentity.Where.Gone => new(TrashOutcome.DeletedPermanently),
-                RecycleIdentity.Where.Original => new(TrashOutcome.Failed,
-                    sink.Recycled ? "검사한 파일은 옮겨지지 않음(다른 항목이 옮겨졌을 수 있으니 휴지통을 확인하세요)"
-                                  : "옮겨지지 않음(원래 자리에 남아 있음)"),
-                _ => new(TrashOutcome.Failed, $"휴지통이 아닌 곳으로 옮겨짐: {now}"),
-            };
+            return new(TrashOutcome.Failed, sink.Recycled
+                ? "검사한 파일은 옮겨지지 않음(다른 항목이 휴지통으로 옮겨졌을 수 있으니 휴지통을 확인하세요)"
+                : "검사한 파일은 옮겨지지 않음(다른 항목이 휴지통을 거치지 않고 지워졌을 수 있음)");
         }
-        catch (Exception e) when (e is COMException or InvalidCastException)
+        catch (Exception e)
         {
+            // STA 스레드의 처리되지 않은 예외는 프로세스를 끝낸다 — 무엇이든 실패(건너뜀)로 돌린다
             return new(TrashOutcome.Failed, HResultReason(e.HResult));
         }
         finally
@@ -218,7 +225,8 @@ internal sealed partial class ShellTrasher : ITrasher
         }
     }
 
-    private static string HResultReason(int hr) => (hr & 0xFFFF) switch
+    /// <summary>Win32 facility(7)의 HRESULT만 Win32 오류로 풀어 쓴다(COPYENGINE_E_* 같은 다른 facility를 잘못 읽지 않게).</summary>
+    private static string HResultReason(int hr) => (((hr >> 16) & 0x1FFF) == 7 ? hr & 0xFFFF : -1) switch
     {
         Win32.ERROR_SHARING_VIOLATION or Win32.ERROR_LOCK_VIOLATION => "사용 중",
         Win32.ERROR_ACCESS_DENIED => "권한 없음",
@@ -227,9 +235,15 @@ internal sealed partial class ShellTrasher : ITrasher
     };
 
     [GeneratedComClass]
-    internal sealed partial class Sink : IFileOperationProgressSink
+    internal sealed partial class Sink(GuardedItem item) : IFileOperationProgressSink
     {
+        private const uint TSF_DELETE_RECYCLE_IF_POSSIBLE = 0x80;
+        private const uint SIGDN_FILESYSPATH = 0x80058000;
+        private const int E_ABORT = unchecked((int)0x80004004);
+
         public bool Called;
+        /// <summary>셸이 지우기 직전 확인(<see cref="PreDeleteItem"/>)에서 취소한 이유</summary>
+        public string? Vetoed;
         public bool Recycled;
         public int Result;
 
@@ -241,7 +255,40 @@ internal sealed partial class ShellTrasher : ITrasher
         public int PostMoveItem(uint dwFlags, IShellItem psiItem, IShellItem psiDestinationFolder, string? pszNewName, int hrMove, IShellItem? psiNewlyCreated) => 0;
         public int PreCopyItem(uint dwFlags, IShellItem psiItem, IShellItem psiDestinationFolder, string? pszNewName) => 0;
         public int PostCopyItem(uint dwFlags, IShellItem psiItem, IShellItem psiDestinationFolder, string? pszNewName, int hrCopy, IShellItem? psiNewlyCreated) => 0;
-        public int PreDeleteItem(uint dwFlags, IShellItem psiItem) => 0;
+        /// <summary>
+        /// 셸이 그 항목을 실제로 지우기 바로 전에 부른다 — 마지막 틈을 여기서 닫는다. 다르면 실패를 돌려줘 그 항목을 취소한다.
+        /// (a) 셸이 휴지통으로 보낼 수 없어 영구 삭제하려 하면(<c>TSF_DELETE_RECYCLE_IF_POSSIBLE</c> 없음) 취소,
+        /// (b) 셸 항목의 경로가 검사한 경로가 아니면 취소, (c) 그 경로가 지금 검사한 객체(볼륨, 파일 ID)가 아니면 취소.
+        /// </summary>
+        public int PreDeleteItem(uint dwFlags, IShellItem psiItem)
+        {
+            try
+            {
+                if ((dwFlags & TSF_DELETE_RECYCLE_IF_POSSIBLE) == 0)
+                    return Veto($"셸이 휴지통 대신 영구 삭제하려 해서 취소함(flags 0x{dwFlags:X})");
+                string? path = null;
+                if (psiItem.GetDisplayName(SIGDN_FILESYSPATH, out var p) >= 0 && p != 0)
+                {
+                    try { path = Marshal.PtrToStringUni(p); }
+                    finally { Win32.CoTaskMemFree(p); }
+                }
+                if (path is null || !PathSyntax.TryNormalize(path, out var n, out _)
+                    || !string.Equals(n, item.FinalPath, StringComparison.OrdinalIgnoreCase))
+                    return Veto("셸이 지우려는 항목의 경로가 검사한 경로와 다름");
+                if (RecycleIdentity.Verify(item) is { } mismatch) return Veto(mismatch);
+                return 0;
+            }
+            catch (Exception)
+            {
+                return Veto("셸이 지우기 직전에 항목을 확인할 수 없음");
+            }
+        }
+
+        private int Veto(string reason)
+        {
+            Vetoed ??= reason;
+            return E_ABORT;
+        }
         public int PostDeleteItem(uint dwFlags, IShellItem psiItem, int hrDelete, IShellItem? psiNewlyCreated)
         {
             Called = true;
@@ -372,14 +419,18 @@ public sealed record RecycleBinPolicy(bool Disabled, string? DisabledBy, long? M
             if (AsInt(read(hive, PolicyKey, "NoRecycleFiles")) is { } no && no != 0)
                 return new(true, $"그룹 정책 NoRecycleFiles({HiveName(hive)})", null, null);
         }
-        foreach (var hive in new[] { RegistryHive.CurrentUser, RegistryHive.LocalMachine })
+        // RecycleBinSize는 두 hive 중 작은 쪽을 쓴다(컴퓨터 정책이 사용자 정책보다 작으면 실제 휴지통은 그만큼 작다)
+        (int Pct, RegistryHive Hive)? size = null;
+        foreach (var hive in new[] { RegistryHive.LocalMachine, RegistryHive.CurrentUser })
         {
-            if (AsInt(read(hive, PolicyKey, "RecycleBinSize")) is { } pct)
-            {
-                if (pct <= 0) return new(true, $"그룹 정책 RecycleBinSize=0({HiveName(hive)})", null, null);
-                if (volumeTotalBytes is not { } tot) return Unknown("드라이브 크기를 알 수 없어 정책 RecycleBinSize를 판정할 수 없음");
-                return new(false, null, tot / 100 * Math.Min(pct, 100), $"그룹 정책 RecycleBinSize {pct}%");
-            }
+            if (AsInt(read(hive, PolicyKey, "RecycleBinSize")) is { } pct && (size is null || pct < size.Value.Pct))
+                size = (pct, hive);
+        }
+        if (size is { } sz)
+        {
+            if (sz.Pct <= 0) return new(true, $"그룹 정책 RecycleBinSize=0({HiveName(sz.Hive)})", null, null);
+            if (volumeTotalBytes is not { } tot) return Unknown("드라이브 크기를 알 수 없어 정책 RecycleBinSize를 판정할 수 없음");
+            return new(false, null, tot / 100 * Math.Min(sz.Pct, 100), $"그룹 정책 RecycleBinSize {sz.Pct}%({HiveName(sz.Hive)})");
         }
 
         // 2. 예전 전역 설정(전역 사용으로 되어 있으면 그것이 이긴다)

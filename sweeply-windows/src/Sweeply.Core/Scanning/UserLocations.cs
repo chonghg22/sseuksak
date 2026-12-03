@@ -43,18 +43,28 @@ public sealed record UserLocations
         {
             if (Environment.GetEnvironmentVariable(name) is { Length: > 0 } v) overrides[name] = v;
         }
-        return new UserLocations
-        {
-            Profile = profile,
-            LocalAppData = local,
-            RoamingAppData = roaming,
-            Temp = temp,
-            CloudRoots = FindCloudRoots(profile),
-            KnownFolders = known,
-            Overrides = overrides,
-            IsRealUser = true,
-        };
+        return Build(profile, local, roaming, temp, known, overrides, CloudSyncRoots.RegisteredSyncRoots(), isRealUser: true);
     }
+
+    /// <summary>
+    /// 실제 앱의 위치 목록을 만드는 단 하나의 길(<see cref="Current"/>가 쓴다). 클라우드 루트는 OneDrive와
+    /// <see cref="CloudSyncRoots.Find(string, string, string, IEnumerable{string})"/>(Dropbox · Google Drive · iCloud · Box · 등록된 동기화 루트)를 합친다.
+    /// 시험은 가짜 프로필과 가짜 등록 목록으로 같은 길을 탄다.
+    /// </summary>
+    internal static UserLocations Build(string profile, string local, string roaming, string temp,
+        IReadOnlyList<string> knownFolders, IReadOnlyDictionary<string, string> overrides,
+        IEnumerable<string> registeredSyncRoots, bool isRealUser) => new()
+    {
+        Profile = profile,
+        LocalAppData = local,
+        RoamingAppData = roaming,
+        Temp = temp,
+        CloudRoots = FindOneDriveRoots(profile).Concat(CloudSyncRoots.Find(profile, roaming, local, registeredSyncRoots))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+        KnownFolders = knownFolders,
+        Overrides = overrides,
+        IsRealUser = isRealUser,
+    };
 
     /// <summary>가짜 프로필(시험용). <paramref name="profile"/> 아래 표준 구조를 쓴다.</summary>
     public static UserLocations Fake(string profile, IReadOnlyList<string>? cloudRoots = null) => new()
@@ -73,7 +83,7 @@ public sealed record UserLocations
     /// OneDrive 루트: 레지스트리 <c>HKCU\Software\Microsoft\OneDrive\Accounts\*\UserFolder</c> 전부 + 환경변수 + 알려진 폴더
     /// + 프로필 바로 아래 "OneDrive"로 시작하는 폴더(회사 · 개인 여러 계정).
     /// </summary>
-    public static IReadOnlyList<string> FindCloudRoots(string profile)
+    public static IReadOnlyList<string> FindOneDriveRoots(string profile)
     {
         var roots = new List<string>();
         try
