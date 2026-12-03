@@ -13,6 +13,12 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Sweeply.Core\Sweeply.Core.csproj" />
     <ProjectReference Include="..\..\src\Sweeply.Scan\Sweeply.Scan.csproj" />
+    <!-- 빌드 순서만(가짜 제거 프로그램 · UAC 도우미 exe를 종단 시험이 띄운다) -->
+    <ProjectReference Include="..\Sweeply.FakeUninstaller\Sweeply.FakeUninstaller.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\Sweeply.Elevate\Sweeply.Elevate.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\TestKit\FakeApp.cs" Link="TestKit\FakeApp.cs" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
