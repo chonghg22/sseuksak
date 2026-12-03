@@ -50,10 +50,7 @@ struct ContractTests {
                 expected = expected.setting("inputSchema", schema.setting("properties", properties.setting("category", withEnum)))
             }
             #expect(swiftTool == expected, "\(name)이 약속과 다릅니다. Swift 쪽:\n\(swiftTool.pretty)")
-            // 키 순서도 같게(모델이 읽는 모양이 같도록)
-            #expect(swiftTool.objectKeys.sorted() == expected.objectKeys.sorted())
-            #expect(swiftTool["inputSchema"]?["properties"]?.objectKeys == expected["inputSchema"]?["properties"]?.objectKeys,
-                    "\(name) 인자 순서")
+            // 객체 키 순서는 보지 않는다(읽을 때 JSONValue가 키를 정렬한다). 배열 순서(도구 · required · enum)는 본다.
         }
         #expect(Set(macos["toolDescriptions"]?.objectKeys ?? []) == Set(ToolDefinitions.allNames))
         #expect(ToolDefinitions.readOnlyNames == Self.strings(mcp["toolGroups"]?["readOnly"]))
