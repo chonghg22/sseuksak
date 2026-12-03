@@ -50,8 +50,7 @@ jobs:
           if ($LASTEXITCODE -eq 0) { Write-Error "금지 API를 부르는 카나리아가 빌드되었다 — BannedApiAnalyzers가 동작하지 않음"; exit 1 }
           if ($out -notmatch 'RS0030') { Write-Host $out; Write-Error "카나리아가 RS0030이 아닌 이유로 실패함"; exit 1 }
           foreach ($api in 'File.Delete', 'Directory.Delete', 'StorageFile', 'StorageFolder', 'RemovePackageAsync') {
-            if ($out -notmatch "RS0030[^
-]*$api") { Write-Host $out; Write-Error "카나리아의 $api 호출이 RS0030으로 막히지 않음"; exit 1 }
+            if ($out -notmatch "RS0030[^`r`n]*$api") { Write-Host $out; Write-Error "카나리아의 $api 호출이 RS0030으로 막히지 않음"; exit 1 }
           }
           Write-Host "카나리아가 RS0030으로 실패함(정상)"
           exit 0
