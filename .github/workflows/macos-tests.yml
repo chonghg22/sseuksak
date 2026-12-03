@@ -1,0 +1,25 @@
+name: macOS tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  swift-test:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: 공유 약속 JSON 문법 확인
+        run: for f in shared/contract/*.json shared/contract/platforms/*.json; do python3 -m json.tool "$f" > /dev/null || exit 1; done
+      - name: Swift 버전
+        run: swift --version
+      - name: 빌드
+        run: swift build
+      - name: 시험
+        run: swift test

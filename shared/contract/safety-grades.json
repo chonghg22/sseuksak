@@ -1,0 +1,26 @@
+{
+  "$comment": "안전 등급. id는 MCP 결과의 safety 값. selectedByDefault · removable은 등급 자체의 규칙(분류별 예외는 플랫폼 코드가 따로 정한다. 예: 맥의 시뮬레이터 런타임은 safe여도 기본 해제).",
+  "grades": [
+    {
+      "id": "safe",
+      "title": "안전",
+      "selectedByDefault": true,
+      "removable": true,
+      "requiresAllowCaution": false
+    },
+    {
+      "id": "caution",
+      "title": "주의",
+      "selectedByDefault": false,
+      "removable": true,
+      "requiresAllowCaution": true
+    },
+    {
+      "id": "info_only",
+      "title": "안내",
+      "selectedByDefault": false,
+      "removable": false,
+      "requiresAllowCaution": false
+    }
+  ]
+}
