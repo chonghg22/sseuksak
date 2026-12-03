@@ -1,0 +1,27 @@
+name: macOS tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  swift-test:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: 공유 약속 JSON 문법 확인
+        run: for f in shared/contract/*.json shared/contract/platforms/*.json; do python3 -m json.tool "$f" > /dev/null || exit 1; done
+      - name: Swift 버전
+        run: swift --version
+      - name: 빌드
+        run: swift build
+      # 호스트 러너는 코어가 적어 병렬로 돌리면 시험끼리 GCD 전역 큐를 막는다
+      # (파이프 읽기 · asyncAfter가 늦어져 시간에 기대는 시험이 흔들림). 차례로 돌린다.
+      - name: 시험
+        run: swift test --no-parallel

@@ -1,0 +1,538 @@
+{
+  "$comment": "Sweeply MCP 약속(맥 · Windows 공통). 도구 설명(description)과 scan_junk의 category 목록은 플랫폼마다 다르다: platforms/<os>.json과 junk-categories.json. 바꾸면 맥 시험(ContractTests)이 Swift 정의와 비교한다.",
+  "server": {
+    "name": "sweeply",
+    "title": "Sweeply"
+  },
+  "protocolVersions": {
+    "modern": [
+      "2026-07-28"
+    ],
+    "legacy": [
+      "2025-11-25",
+      "2025-06-18",
+      "2025-03-26",
+      "2024-11-05"
+    ]
+  },
+  "limits": {
+    "scanLifetimeSeconds": 1800,
+    "tokenLifetimeSeconds": 300,
+    "confirmationTimeoutSeconds": 40,
+    "cancelCooldownSeconds": 10
+  },
+  "toolGroups": {
+    "readOnly": [
+      "get_disk_status",
+      "scan_junk",
+      "find_large_files",
+      "list_apps",
+      "get_app_removal_plan"
+    ],
+    "removal": [
+      "clean_junk",
+      "move_files_to_trash",
+      "uninstall_app"
+    ]
+  },
+  "tools": [
+    {
+      "name": "get_disk_status",
+      "title": "Disk status",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "volume_name": {
+            "type": "string"
+          },
+          "total_bytes": {
+            "type": "integer"
+          },
+          "used_bytes": {
+            "type": "integer"
+          },
+          "available_bytes": {
+            "type": "integer"
+          },
+          "used_percent": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "total_bytes",
+          "used_bytes",
+          "available_bytes"
+        ]
+      },
+      "annotations": {
+        "title": "Disk status",
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "scan_junk",
+      "title": "Scan junk",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "string",
+            "description": "Only return items of this category. Omit for all."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maximum number of items to return, largest first (default 50). Totals always cover all items.",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 50
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "scan_id": {
+            "type": "string"
+          },
+          "expires_in_seconds": {
+            "type": "integer"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "total_items": {
+            "type": "integer"
+          },
+          "returned_items": {
+            "type": "integer"
+          },
+          "default_item_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "skipped_unreadable": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "scan_id",
+          "items",
+          "total_items"
+        ]
+      },
+      "annotations": {
+        "title": "Scan junk",
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "find_large_files",
+      "title": "Find large files",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "min_size_mb": {
+            "type": "number",
+            "description": "Minimum file size in megabytes (1 MB = 1,000,000 bytes). Default 100.",
+            "minimum": 1,
+            "maximum": 1000000,
+            "default": 100
+          },
+          "folder": {
+            "type": "string",
+            "description": "Folder inside the home folder to search, e.g. \"~/Downloads\" or \"Movies\". Default: the whole home folder."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maximum number of files to return, largest first (default 50). Totals always cover all files.",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 50
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "scan_id": {
+            "type": "string"
+          },
+          "expires_in_seconds": {
+            "type": "integer"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "folder": {
+            "type": "string"
+          },
+          "min_size_bytes": {
+            "type": "integer"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "total_files": {
+            "type": "integer"
+          },
+          "returned_files": {
+            "type": "integer"
+          },
+          "total_bytes": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "scan_id",
+          "files",
+          "total_files"
+        ]
+      },
+      "annotations": {
+        "title": "Find large files",
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "list_apps",
+      "title": "List apps",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Only apps whose name or bundle id contains this text (case-insensitive)."
+          },
+          "sort": {
+            "type": "string",
+            "description": "Sort by name (default) or by size, largest first. Sorting by size measures every app.",
+            "enum": [
+              "name",
+              "size"
+            ],
+            "default": "name"
+          },
+          "include_sizes": {
+            "type": "boolean",
+            "description": "Measure app sizes (default true). Set false for a quick list.",
+            "default": true
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maximum number of apps to return (default 100).",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 100
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "apps": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "total_apps": {
+            "type": "integer"
+          },
+          "returned_apps": {
+            "type": "integer"
+          },
+          "summary": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "apps",
+          "total_apps"
+        ]
+      },
+      "annotations": {
+        "title": "List apps",
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_app_removal_plan",
+      "title": "App removal plan",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "bundle_id": {
+            "type": "string",
+            "description": "Bundle identifier of the app, e.g. \"com.example.app\"."
+          },
+          "name": {
+            "type": "string",
+            "description": "Exact app name as shown by list_apps (without .app). Used when bundle_id is not given."
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "plan_id": {
+            "type": "string"
+          },
+          "expires_in_seconds": {
+            "type": "integer"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "app": {
+            "type": "object"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "default_item_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "total_bytes": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "plan_id",
+          "app",
+          "items"
+        ]
+      },
+      "annotations": {
+        "title": "App removal plan",
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "clean_junk",
+      "title": "Clean junk (permanent)",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "scan_id": {
+            "type": "string",
+            "description": "scan_id returned by scan_junk."
+          },
+          "item_ids": {
+            "type": "array",
+            "description": "Item ids from that scan (e.g. default_item_ids).",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "maxItems": 2000
+          },
+          "allow_caution": {
+            "type": "boolean",
+            "description": "Must be true to include items graded caution. Only set it when the user explicitly asked for those items.",
+            "default": false
+          },
+          "confirm_token": {
+            "type": "string",
+            "description": "Omit on the first call to get a preview. After the user has seen the preview and agreed, pass the confirm_token from that preview, with exactly the same other arguments."
+          }
+        },
+        "required": [
+          "scan_id",
+          "item_ids"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "preview",
+              "done",
+              "cancelled",
+              "refused"
+            ]
+          },
+          "summary": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "summary"
+        ]
+      },
+      "annotations": {
+        "title": "Clean junk (permanent)",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "move_files_to_trash",
+      "title": "Move files to Trash",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "scan_id": {
+            "type": "string",
+            "description": "scan_id returned by find_large_files."
+          },
+          "file_ids": {
+            "type": "array",
+            "description": "File ids from that scan.",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "maxItems": 1000
+          },
+          "confirm_token": {
+            "type": "string",
+            "description": "Omit on the first call to get a preview. After the user has seen the preview and agreed, pass the confirm_token from that preview, with exactly the same other arguments."
+          }
+        },
+        "required": [
+          "scan_id",
+          "file_ids"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "preview",
+              "done",
+              "cancelled",
+              "refused"
+            ]
+          },
+          "summary": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "summary"
+        ]
+      },
+      "annotations": {
+        "title": "Move files to Trash",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "uninstall_app",
+      "title": "Uninstall app",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "plan_id": {
+            "type": "string",
+            "description": "plan_id returned by get_app_removal_plan."
+          },
+          "item_ids": {
+            "type": "array",
+            "description": "Item ids from that plan (e.g. default_item_ids).",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "maxItems": 500
+          },
+          "allow_caution": {
+            "type": "boolean",
+            "description": "Must be true to include items graded caution. Only set it when the user explicitly asked for those items.",
+            "default": false
+          },
+          "confirm_token": {
+            "type": "string",
+            "description": "Omit on the first call to get a preview. After the user has seen the preview and agreed, pass the confirm_token from that preview, with exactly the same other arguments."
+          }
+        },
+        "required": [
+          "plan_id",
+          "item_ids"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "preview",
+              "done",
+              "cancelled",
+              "refused"
+            ]
+          },
+          "summary": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "summary"
+        ]
+      },
+      "annotations": {
+        "title": "Uninstall app",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    }
+  ]
+}

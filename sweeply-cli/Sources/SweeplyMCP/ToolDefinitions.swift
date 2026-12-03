@@ -2,6 +2,8 @@ import Foundation
 import SweeplyCore
 
 /// 도구 목록(`tools/list`). 이름 · 설명 · 인자 설명은 모델이 읽으므로 영어로 쓴다.
+///
+/// 맥 · Windows 공통 약속은 `shared/contract/`(JSON)에도 있다. 바꾸면 그쪽도 같이 고친다(`ContractTests`가 비교한다).
 enum ToolDefinitions {
     static let readOnlyNames = ["get_disk_status", "scan_junk", "find_large_files", "list_apps", "get_app_removal_plan"]
     static let removalNames = ["clean_junk", "move_files_to_trash", "uninstall_app"]
