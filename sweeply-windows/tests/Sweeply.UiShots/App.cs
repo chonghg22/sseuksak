@@ -24,7 +24,12 @@ public static class Program
         string screen = Arg(args, "--screen") ?? "ai";
         string theme = Arg(args, "--theme") ?? "light";
         string output = Arg(args, "--out") ?? $"{screen}-{theme}.png";
-        return screen == "confirm" ? ShotConfirm(output) : ShotAi(theme, output);
+        return screen switch
+        {
+            "confirm" => ShotConfirm(output),
+            "external" => ShotExternal(output, int.Parse(Arg(args, "--wait") ?? "300")),
+            _ => ShotAi(theme, output),
+        };
     }
 
     private static string? Arg(string[] args, string name)
@@ -115,6 +120,29 @@ public static class Program
         return result.Outcome == ConfirmationOutcome.Cancelled ? 0 : 2;
     }
 
+    // ---- 다른 프로세스(sweeply-mcp.exe)가 띄운 확인 창: 기다렸다 찍고 '취소'를 누른다 ----
+
+    private static int ShotExternal(string output, int waitSeconds)
+    {
+        nint hwnd = 0;
+        var until = DateTime.Now.AddSeconds(waitSeconds);
+        while (hwnd == 0 && DateTime.Now < until)
+        {
+            Thread.Sleep(200);
+            hwnd = FindWindow(null, ConfirmationRequest.WindowTitle);
+        }
+        if (hwnd == 0) { Console.WriteLine("확인 창이 뜨지 않음"); return 1; }
+        GetWindowThreadProcessId(hwnd, out uint pid);
+        string owner = "";
+        try { owner = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; } catch (ArgumentException) { }
+        long exStyle = GetWindowLongPtr(hwnd, -20 /* GWL_EXSTYLE */);
+        Thread.Sleep(3000);
+        Capture(hwnd, output);
+        PostMessage(hwnd, TaskDialogConfirmer.TDM_CLICK_BUTTON, TaskDialogConfirmer.IDCANCEL, 0); // '취소'
+        Console.WriteLine($"찍음: {output} · 창 주인: {owner}.exe(pid {pid}) · 맨 위: {(exStyle & 0x8 /* WS_EX_TOPMOST */) != 0} · '취소'를 누름");
+        return 0;
+    }
+
     // ---- PrintWindow(이 창만 그린다, 화면 복사 안 함) ----
 
     private static void Capture(nint hwnd, string path)
@@ -144,6 +172,8 @@ public static class Program
 
     [StructLayout(LayoutKind.Sequential)] private struct RECT { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern nint FindWindow(string? cls, string title);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint h, out uint pid);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern long GetWindowLongPtr(nint h, int index);
     [DllImport("user32.dll")] private static extern bool PostMessage(nint h, uint msg, nint w, nint l);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(nint h, out RECT r);
     [DllImport("user32.dll")] private static extern bool PrintWindow(nint h, nint dc, uint flags);

@@ -56,7 +56,7 @@ public static class ToolDefinitions
     /// <summary><c>scan_junk</c>의 <c>category</c> 목록(Windows 분류, <c>junk-categories.json</c>에서 windows가 붙은 것과 같은 순서).</summary>
     public static string[] CategoryIds => Enum.GetNames<JunkCategory>();
 
-    public static JsonArray All() => [DiskStatus(), ScanJunk(), FindLargeFiles(), ListApps(), AppRemovalPlan(), CleanJunk(), MoveFilesToTrash(), UninstallApp()];
+    public static JsonArray All() => new(new JsonNode?[] { DiskStatus(), ScanJunk(), FindLargeFiles(), ListApps(), AppRemovalPlan(), CleanJunk(), MoveFilesToTrash(), UninstallApp() });
 
     // ---- 부품 ----
 
