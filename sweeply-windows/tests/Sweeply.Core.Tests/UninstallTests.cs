@@ -387,9 +387,11 @@ public class UninstallEndToEndTests
     {
         using var app = new FakeApp(FakeUninstaller());
         string lnk = app.P(@"Desktop\real.lnk");
-        var (code, output) = Links.Run("powershell.exe", "-NoProfile", "-Command",
-            $"$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{lnk}'); $s.TargetPath='{app.MainExe}'; $s.Save()");
-        Assert.True(code == 0, output);
+        // 셸(WScript.Shell COM)로 실제 바로가기를 만든다 — 명령 줄을 거치지 않아 코드 페이지와 상관없이 한글 경로가 그대로 간다
+        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!;
+        dynamic shortcut = shell.CreateShortcut(lnk);
+        shortcut.TargetPath = app.MainExe;
+        shortcut.Save();
         Assert.Equal(app.MainExe, ShortcutTarget.Read(lnk), ignoreCase: true);
     }
 }
