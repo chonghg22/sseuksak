@@ -439,6 +439,10 @@ public class CloudSyncRootTests
 /// </summary>
 public class VhdMountTests
 {
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool SetVolumeMountPointW(string mountPoint, string volumeName);
+
     [Fact]
     public void MountPointInsideACacheIsNeverFollowed_CIOnly()
     {
@@ -458,14 +462,17 @@ public class VhdMountTests
             "attach vdisk",
             "create partition primary",
             "format fs=ntfs quick label=SWTEST",
-            $"assign mount=\"{mnt}\"",
         ]);
+        // diskpart 스크립트는 ANSI로 읽혀 한글 경로를 못 쓴다 — 볼륨만 만들고, 마운트는 SetVolumeMountPointW로 한다
         var (code, output) = Links.Run("diskpart.exe", "/s", script);
         try
         {
             Assert.True(code == 0, output);
-            var volume = Win32.VolumeGuidPath(mnt + "\\");
-            Assert.NotNull(volume);
+            var (pc, pout) = Links.Run("powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                $"(Get-DiskImage -ImagePath '{vhd}' | Get-Disk | Get-Partition | Get-Volume | Select-Object -First 1).Path");
+            var volume = pout.Trim();
+            Assert.True(pc == 0 && volume.StartsWith(@"\\?\Volume{", StringComparison.Ordinal), pout);
+            Assert.True(SetVolumeMountPointW(mnt + "\\", volume), $"마운트 실패 {System.Runtime.InteropServices.Marshal.GetLastWin32Error()}");
             var onVhd = Path.Combine(mnt, "on-vhd.txt");
             File.WriteAllText(onVhd, "keep");
 
