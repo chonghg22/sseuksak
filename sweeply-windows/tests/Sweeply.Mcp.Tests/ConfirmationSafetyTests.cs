@@ -257,8 +257,11 @@ public class ConfirmationSafetyTests
         foreach (int origin in new[] { TaskDialogConfirmer.IMO_UNAVAILABLE, TaskDialogConfirmer.IMO_HARDWARE, TaskDialogConfirmer.IMO_INJECTED, TaskDialogConfirmer.IMO_SYSTEM, 99 })
             foreach (bool fg in new[] { false, true })
                 foreach (int device in new[] { 0, 1, 2, 4, 8 })
-                    Assert.Equal(origin == TaskDialogConfirmer.IMO_HARDWARE && fg,
-                        TaskDialogConfirmer.IsHumanClick(new(device, origin), fg));
+                    foreach (long age in new[] { -5L, 0L, 300L, TaskDialogConfirmer.HumanInputWindowMs, TaskDialogConfirmer.HumanInputWindowMs + 1, long.MaxValue })
+                        Assert.Equal(origin == TaskDialogConfirmer.IMO_HARDWARE && fg && age >= 0 && age <= TaskDialogConfirmer.HumanInputWindowMs,
+                            TaskDialogConfirmer.IsHumanClick(new(device, origin), age, fg));
+        // 입력이 전혀 없었으면(기본값) 받지 않는다
+        Assert.False(TaskDialogConfirmer.IsHumanClick(default, 0, true));
     }
 
     private static (Thread Thread, Func<ConfirmationResult> Result, nint Hwnd) ShowRealDialog(TimeSpan timeout)

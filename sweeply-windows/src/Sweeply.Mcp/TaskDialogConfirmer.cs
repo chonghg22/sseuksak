@@ -85,6 +85,11 @@ public sealed partial class TaskDialogConfirmer : IConfirmer
         public long CreatedTicks;
         /// <summary>사람의 입력이 아니라서 무시한 "지우기" 누름 수(다른 프로그램이 누르려 한 흔적)</summary>
         public int IgnoredSyntheticClicks;
+        /// <summary>확인 창(과 그 자식 창)이 마지막으로 받은 누름 입력(마우스 단추 · 키 · 펜/터치)의 출처와 시각</summary>
+        public InputSource LastInput;
+        public long LastInputTicks;
+        public readonly List<nint> Subclassed = [];
+        public GCHandle Self;
     }
 
     private static ConfirmationResult ShowOnOwnThread(ConfirmationRequest request)
@@ -164,11 +169,12 @@ public sealed partial class TaskDialogConfirmer : IConfirmer
         {
             foreach (var p in new[] { title, heading, body, footer, confirm, cancel }) Marshal.FreeHGlobal(p);
             handle.Free();
+            if (state.Self.IsAllocated) state.Self.Free();
         }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int Callback(nint hwnd, uint msg, nint wParam, nint lParam, nint refData)
+    private static unsafe int Callback(nint hwnd, uint msg, nint wParam, nint lParam, nint refData)
     {
         try
         {
@@ -178,6 +184,7 @@ public sealed partial class TaskDialogConfirmer : IConfirmer
                 case TDN_CREATED:
                     state.Hwnd = hwnd;
                     state.CreatedTicks = Environment.TickCount64;
+                    WatchInput(state, hwnd);
                     // 맨 위에, 그리고 처음 1초는 실행 단추를 막는다
                     SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
                     SetForegroundWindow(hwnd);
@@ -216,13 +223,16 @@ public sealed partial class TaskDialogConfirmer : IConfirmer
                 case TDN_BUTTON_CLICKED:
                     // 시간이 다 된 뒤의 실행 단추, 막혀 있는 동안의 실행 단추는 닫지 않는다(S_FALSE)
                     if ((int)wParam == ConfirmButtonId && (state.TimedOut || !state.ConfirmEnabled)) return S_FALSE;
-                    // 같은 사용자의 다른 프로그램이 대신 누르는 것을 줄인다: 실제 키보드 · 마우스(하드웨어) 입력이고 이 창이 앞에 있을 때만 받는다.
-                    // TDM_CLICK_BUTTON · BM_CLICK · UI Automation Invoke(보낸 메시지) · SendInput(주입 입력)은 무시한다.
+                    // 같은 사용자의 다른 프로그램이 대신 누르는 것을 줄인다: 방금(1초 안) 이 창이 받은 누름 입력이 하드웨어(실제 키보드 · 마우스 ·
+                    // 펜 · 터치)이고 이 창이 앞에 있을 때만 받는다. TDM_CLICK_BUTTON · BM_CLICK · UI Automation Invoke는 입력이 없고,
+                    // SendInput은 주입(IMO_INJECTED)이라 받지 않는다. (TaskDialog는 단추 알림을 입력 처리 밖에서 보내므로
+                    // 알림 안에서 GetCurrentInputMessageSource를 보면 늘 '출처 없음'이다 — 그래서 창의 입력 메시지를 직접 지켜본다.)
                     if ((int)wParam == ConfirmButtonId)
                     {
-                        var source = CurrentInputSource();
+                        var source = state.LastInput;
+                        long age = state.LastInputTicks == 0 ? long.MaxValue : Environment.TickCount64 - state.LastInputTicks;
                         LastClickSourceForTest = source;
-                        if (!IsHumanClick(source, GetForegroundWindow() == hwnd))
+                        if (!IsHumanClick(source, age, GetForegroundWindow() == hwnd))
                         {
                             state.IgnoredSyntheticClicks++;
                             nint text = Marshal.StringToHGlobalUni("다른 프로그램이 누른 것은 무시했어요. 직접 요청한 일이면 마우스나 키보드로 직접 눌러 주세요.");
@@ -233,7 +243,12 @@ public sealed partial class TaskDialogConfirmer : IConfirmer
                         }
                     }
                     break;
+                case TDN_DIALOG_CONSTRUCTED:
+                    WatchInput(state, hwnd);
+                    break;
                 case TDN_DESTROYED:
+                    foreach (var w in state.Subclassed) RemoveWindowSubclass(w, &InputWatch, InputWatchId);
+                    state.Subclassed.Clear();
                     state.Hwnd = 0;
                     break;
             }
@@ -254,12 +269,62 @@ public sealed partial class TaskDialogConfirmer : IConfirmer
     /// <summary>시험용: 마지막 "지우기" 누름의 입력 출처</summary>
     internal static InputSource? LastClickSourceForTest;
 
+    /// <summary>누름 직전 하드웨어 입력으로 인정하는 시간</summary>
+    internal const long HumanInputWindowMs = 1000;
+
     /// <summary>
-    /// 사람이 누른 것으로 받는 조건: 지금 처리 중인 입력 메시지가 하드웨어(실제 키보드 · 마우스 · 터치 · 펜)에서 왔고, 이 창이 앞(foreground)에 있다.
-    /// 보낸 메시지(<c>TDM_CLICK_BUTTON</c> · <c>BM_CLICK</c> · UIA Invoke)는 출처가 없음(IMO_UNAVAILABLE), <c>SendInput</c>은 주입(IMO_INJECTED)이라 받지 않는다.
+    /// 사람이 누른 것으로 받는 조건: 확인 창이 방금(<see cref="HumanInputWindowMs"/> 안) 받은 마지막 누름 입력이 하드웨어(IMO_HARDWARE)이고,
+    /// 이 창이 앞(foreground)에 있다. 입력이 없었거나(보낸 메시지 · UIA) 주입 입력이면 받지 않는다.
     /// </summary>
-    internal static bool IsHumanClick(InputSource source, bool dialogIsForeground) =>
-        source.OriginId == IMO_HARDWARE && dialogIsForeground;
+    internal static bool IsHumanClick(InputSource lastInput, long ageMs, bool dialogIsForeground) =>
+        lastInput.OriginId == IMO_HARDWARE && ageMs >= 0 && ageMs <= HumanInputWindowMs && dialogIsForeground;
+
+    private const nuint InputWatchId = 0x5357;
+
+    /// <summary>확인 창과 모든 자식 창(TaskDialog의 DirectUI 창)을 서브클래싱해 누름 입력의 출처를 적는다.</summary>
+    private static unsafe void WatchInput(State state, nint dialog)
+    {
+        if (!state.Self.IsAllocated) state.Self = GCHandle.Alloc(state);
+        Subclass(state, dialog);
+        EnumChildWindows(dialog, &EnumChild, GCHandle.ToIntPtr(state.Self));
+    }
+
+    private static unsafe void Subclass(State state, nint w)
+    {
+        if (state.Subclassed.Contains(w)) return;
+        if (SetWindowSubclass(w, &InputWatch, InputWatchId, (nuint)GCHandle.ToIntPtr(state.Self))) state.Subclassed.Add(w);
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
+    private static int EnumChild(nint hwnd, nint lParam)
+    {
+        try
+        {
+            if (GCHandle.FromIntPtr(lParam).Target is State state) Subclass(state, hwnd);
+        }
+        catch (Exception) { }
+        return 1;
+    }
+
+    private const uint WM_KEYDOWN = 0x0100, WM_KEYUP = 0x0101, WM_SYSKEYDOWN = 0x0104, WM_SYSKEYUP = 0x0105;
+    private const uint WM_LBUTTONDOWN = 0x0201, WM_LBUTTONUP = 0x0202, WM_POINTERDOWN = 0x0246, WM_POINTERUP = 0x0247;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
+    private static nint InputWatch(nint hwnd, uint msg, nint wParam, nint lParam, nuint id, nuint refData)
+    {
+        try
+        {
+            if (msg is WM_KEYDOWN or WM_KEYUP or WM_SYSKEYDOWN or WM_SYSKEYUP or WM_LBUTTONDOWN or WM_LBUTTONUP or WM_POINTERDOWN or WM_POINTERUP
+                && GCHandle.FromIntPtr((nint)refData).Target is State state)
+            {
+                // 이 메시지를 처리하는 지금이 입력 처리 중이다 — 여기서 출처를 읽는다(단추 알림보다 먼저)
+                state.LastInput = CurrentInputSource();
+                state.LastInputTicks = Environment.TickCount64;
+            }
+        }
+        catch (Exception) { }
+        return DefSubclassProc(hwnd, msg, wParam, lParam);
+    }
 
     private static InputSource CurrentInputSource()
     {
@@ -277,6 +342,21 @@ public sealed partial class TaskDialogConfirmer : IConfirmer
     [LibraryImport("user32.dll")]
     private static partial nint GetForegroundWindow();
 
+    [LibraryImport("comctl32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static unsafe partial bool SetWindowSubclass(nint hWnd, delegate* unmanaged[Stdcall]<nint, uint, nint, nint, nuint, nuint, nint> proc, nuint id, nuint refData);
+
+    [LibraryImport("comctl32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static unsafe partial bool RemoveWindowSubclass(nint hWnd, delegate* unmanaged[Stdcall]<nint, uint, nint, nint, nuint, nuint, nint> proc, nuint id);
+
+    [LibraryImport("comctl32.dll")]
+    private static partial nint DefSubclassProc(nint hWnd, uint msg, nint wParam, nint lParam);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static unsafe partial bool EnumChildWindows(nint parent, delegate* unmanaged[Stdcall]<nint, nint, int> proc, nint lParam);
+
     // ---- Win32 ----
 
     private const int S_OK = 0;
@@ -289,6 +369,7 @@ public sealed partial class TaskDialogConfirmer : IConfirmer
     private const uint TDN_BUTTON_CLICKED = 2;
     private const uint TDN_TIMER = 4;
     private const uint TDN_DESTROYED = 5;
+    private const uint TDN_DIALOG_CONSTRUCTED = 7;
     private const uint WM_USER = 0x0400;
     internal const uint TDM_CLICK_BUTTON = WM_USER + 102;
     private const uint TDM_SET_ELEMENT_TEXT = WM_USER + 108;
