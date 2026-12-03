@@ -4,3 +4,5 @@ TestResults/
 *.user
 .vs/
 junk.json
+out/
+junk-aot.json

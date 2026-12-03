@@ -21,6 +21,7 @@ sweeply-windows/
   src/Sweeply.Scan/         sweeply-scan.exe (읽기 전용 CLI)
   tests/Sweeply.Core.Tests/ xUnit v3
   tests/BannedApiCanary/    일부러 File.Delete를 부르는 프로젝트(CI가 RS0030으로 실패하는지 확인, 솔루션 밖)
+  tests/Sweeply.AotSmoke/   NativeAOT 연기 시험(CI가 게시 · 실행: 스캐너 · WinRT 앱 목록 · IFileOperation, 솔루션 밖)
 ```
 
 ## 빌드 · 시험
@@ -32,7 +33,11 @@ dotnet build Sweeply.slnx
 dotnet test Sweeply.slnx
 ```
 
-CI: `.github/workflows/windows.yml`(windows-latest) — 빌드, 시험(심볼릭 링크 · 실제 휴지통 시험 포함), 금지 API 카나리아, 러너에서 `sweeply-scan` 연기 시험.
+CI: `.github/workflows/windows.yml`(windows-latest) — 빌드, 시험(심볼릭 링크 · 실제 휴지통 · VHD 마운트 지점 · Cloud Files 가짜 동기화 루트 포함), 금지 API 카나리아, 러너에서 `sweeply-scan` 연기 시험, NativeAOT 게시 · 실행(`Sweeply.AotSmoke` · `sweeply-scan`).
+
+NativeAOT를 로컬에서 게시하려면 Visual Studio의 "C++를 사용한 데스크톱 개발"(링커 + Windows SDK)이 필요하다. `Sweeply.Core`는 `IsAotCompatible`(트리밍 · AOT 분석기 경고 = 오류).
+
+MSIX 앱 목록: 프레임워크 · 리소스 패키지는 목록에서 빼고, `Get-AppxPackage`의 `NonRemovable`과 같은 판정(시스템 서명 또는 `appxalluserstore.dll!IsPackageFamilyInUninstallBlocklist`)인 패키지는 제거 대상에서 뺀다(`UninstallKind.none`). 시험이 실제 패키지 전부에서 `Get-AppxPackage`와 하나도 다르지 않은지 확인한다.
 
 ## sweeply-scan (읽기 전용)
 
@@ -55,10 +60,10 @@ sweeply-scan apps  [--json] [--no-msix]
 | 검사한 것을 지운다 | PathGuard가 연 그 핸들에 삭제 표시(POSIX 방식 · 읽기 전용 무시). 폴더 안 자식도 하나하나 열어 "부모의 지금 최종 경로 + 이름"과 같은지 확인 |
 | 링크 | 정크 모드는 링크 자체만 지움(대상은 그대로), 휴지통 모드는 건너뜀 |
 | 다른 볼륨 · 드라이브 | 고정 드라이브만, 루트와 같은 볼륨 일련번호만. 폴더 안 마운트 지점은 reparse point라 위 규칙으로 걸림 |
-| OneDrive | 레지스트리 `Accounts\*\UserFolder` · 환경변수 · 알려진 폴더 · `OneDrive*` 폴더를 모두 루트로 보고 그 아래는 열지도 지우지도 않음. 클라우드 placeholder · 오프라인 속성 파일은 열기 전에 열거 정보로 걸러 거부(내려받기 유발 안 함) |
+| 클라우드 동기화 폴더 | OneDrive(레지스트리 `Accounts\*\UserFolder` · 환경변수 · 알려진 폴더 · `OneDrive*`)와 그 밖의 동기화 루트(`HKLM\…\Explorer\SyncRootManager\*\UserSyncRoots` — Cloud Files API로 등록된 모든 공급자, Dropbox `info.json`, 프로필 바로 아래 Google Drive · My Drive · Box · iCloudDrive · Nextcloud 등 이름)를 모두 루트로 보고 그 아래는 열지도 지우지도 않음(`Scanning/CloudSyncRoots.cs`). 루트를 모르더라도 열거 정보의 속성(`RECALL_ON_DATA_ACCESS` · `RECALL_ON_OPEN` · `OFFLINE` · `PINNED` · `UNPINNED`)과 클라우드 reparse tag로 placeholder를 열기 전에 거름(내려받은 placeholder도 tag가 남아 걸림). 시험: Cloud Files API(`CfRegisterSyncRoot`)로 임시 폴더에 가짜 동기화 루트를 만들어 내려받기 콜백이 0회인지 확인 |
 | 긴 경로 | 정리 대상(맨 위 항목)이 259자를 넘으면 "경로가 너무 김"으로 건너뜀. 지우는 폴더 안의 깊은 경로는 `\\?\`로 처리 |
 | 보호 · 시스템 | 드라이브 루트, 프로필, AppData 셋, 알려진 폴더, Temp 자체, 허용 루트 자체는 거부. Windows 폴더 · `$Recycle.Bin` · `System Volume Information` 아래는 무조건 거부 |
-| 휴지통(사용자 파일) | `IFileOperation`(STA). 조용한 영구 삭제 3중 대응: ① 고정 드라이브 + `SHQueryRecycleBin` 성공 + 볼륨의 NukeOnDelete 꺼짐 + MaxCapacity 이하일 때만 ② `FOFX_RECYCLEONDELETE` + `FOF_WANTNUKEWARNING` ③ `PostDeleteItem`의 `psiNewlyCreated`가 null이면 결과에 "영구 삭제됨"으로 적음 |
+| 휴지통(사용자 파일) | `IFileOperation`(STA, `[GeneratedComInterface]` 소스 생성 COM — NativeAOT 호환). **검사한 그 객체를 옮긴다**: 부모 폴더를 공유 삭제 없이 열어 고정(부모 · 조상 이름 바꾸기 · 정션 바꿔치기 불가) → 이동 직전 경로를 새로 열어 (볼륨 일련번호, 파일 ID)가 검사 때와 같은지, 검사한 핸들의 최종 경로가 그대로인지 확인(셸 항목을 만든 뒤 한 번 더) → 옮긴 뒤 검사한 핸들이 `$Recycle.Bin` 안을 가리키는지로 판정. 조용한 영구 삭제 3중 대응: ① 고정 드라이브 + `SHQueryRecycleBin` 성공 + 그룹 정책(`Policies\Explorer\NoRecycleFiles` · `RecycleBinSize`, HKCU · HKLM) · 예전 전역 설정 · 볼륨 설정(NukeOnDelete · MaxCapacity)상 휴지통이 받아 줄 때만(설정이 없으면 드라이브의 5%로 낮게 추정, 볼륨을 모르면 옮기지 않음) — 아니면 건너뛰고 이유를 보고 ② `FOFX_RECYCLEONDELETE` + `FOF_WANTNUKEWARNING` ③ 휴지통에 안 갔으면 결과에 "영구 삭제됨"으로 적음 |
 | 실패는 건너뜀 | 공유 위반 → "사용 중", 접근 거부 → "권한 없음", 못 읽는 폴더 → 스캔 결과 `unreadable` |
 
 ## 정리 대상(1단계에서 스캔하는 것)

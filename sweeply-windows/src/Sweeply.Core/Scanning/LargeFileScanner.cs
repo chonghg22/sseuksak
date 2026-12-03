@@ -31,9 +31,9 @@ public sealed class LargeFileScanner
             throw new ArgumentException($"살펴볼 폴더가 올바르지 않음: {rej.Describe()}", nameof(Root));
         if (!PathSyntax.IsSameOrUnder(root, Locations.Profile))
             throw new ArgumentException("살펴볼 폴더는 프로필 안이어야 합니다.", nameof(Root));
-        if (Locations.OneDriveRoots.Any(o => PathSyntax.IsSameOrUnder(root, o)))
-            throw new ArgumentException("OneDrive 폴더는 1단계에서 살펴보지 않습니다.", nameof(Root));
-        var probe = new PathGuard([], [], Locations.OneDriveRoots);
+        if (Locations.CloudRoots.Any(o => PathSyntax.IsSameOrUnder(root, o)))
+            throw new ArgumentException("클라우드 동기화 폴더(OneDrive · Dropbox …)는 살펴보지 않습니다.", nameof(Root));
+        var probe = new PathGuard([], [], Locations.CloudRoots);
         if (!probe.IsUsableRoot(root))
             throw new ArgumentException("살펴볼 폴더가 없거나, 그 폴더 · 상위 폴더가 정션 · 링크입니다.", nameof(Root));
 
@@ -42,9 +42,9 @@ public sealed class LargeFileScanner
         {
             if ((e.Attributes & (Win32.FILE_ATTRIBUTE_HIDDEN | Win32.FILE_ATTRIBUTE_SYSTEM)) != 0) return false;
             if (string.Equals(e.FullPath, appData, StringComparison.OrdinalIgnoreCase)) return false;
-            if (Locations.OneDriveRoots.Any(o => PathSyntax.IsSameOrUnder(e.FullPath, o)))
+            if (Locations.CloudRoots.Any(o => PathSyntax.IsSameOrUnder(e.FullPath, o)))
             {
-                skipped.Add(new(Locations.Display(e.FullPath), "OneDrive 폴더는 건너뜀"));
+                skipped.Add(new(Locations.Display(e.FullPath), "클라우드 동기화 폴더(OneDrive · Dropbox …)는 건너뜀"));
                 return false;
             }
             if (e.Name.StartsWith('.')) return false; // .gradle · .cache 등 도구 폴더(정크 스캔이 따로 본다)
@@ -55,8 +55,8 @@ public sealed class LargeFileScanner
         {
             if (e.IsReparsePoint)
             {
-                bool cloudDir = Locations.OneDriveRoots.Any(o => PathSyntax.IsSameOrUnder(e.FullPath, o));
-                skipped.Add(new(Locations.Display(e.FullPath), cloudDir ? "OneDrive 폴더는 건너뜀" : "정션 · 링크라 들어가지 않음"));
+                bool cloudDir = Locations.CloudRoots.Any(o => PathSyntax.IsSameOrUnder(e.FullPath, o));
+                skipped.Add(new(Locations.Display(e.FullPath), cloudDir ? "클라우드 동기화 폴더(OneDrive · Dropbox …)는 건너뜀" : "정션 · 링크라 들어가지 않음"));
                 continue;
             }
             if (e.IsDirectory) continue;

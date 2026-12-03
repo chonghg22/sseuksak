@@ -3,8 +3,11 @@
     <RootNamespace>Sweeply.Core</RootNamespace>
     <AssemblyName>Sweeply.Core</AssemblyName>
     <Description>Sweeply Windows 엔진(UI 없음): PathGuard · Cleaner · 스캐너</Description>
+    <!-- NativeAOT(MCP 도우미)에서 쓸 수 있게: 트리밍 · AOT 분석기를 켜고 경고는 오류 -->
+    <IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Sweeply.Core.Tests" />
+    <InternalsVisibleTo Include="Sweeply.AotSmoke" />
   </ItemGroup>
 </Project>

@@ -31,12 +31,18 @@ public sealed partial class Cleaner
 
     /// <summary>정크 정리 때 쓰는 검사기: 고른 항목들의 루트만 허용.</summary>
     internal PathGuard DeleteGuard(IEnumerable<string> roots) =>
-        new(roots, _locations.ProtectedFolders(), _locations.OneDriveRoots);
+        new(roots, _locations.ProtectedFolders(), _locations.CloudRoots);
 
     /// <summary>휴지통 이동 때 쓰는 검사기: 프로필 안만, AppData · OneDrive는 제외.</summary>
     internal PathGuard TrashGuard() =>
-        new([_locations.Profile], _locations.ProtectedFolders(), _locations.OneDriveRoots,
+        new([_locations.Profile], _locations.ProtectedFolders(), _locations.CloudRoots,
             [Path.Combine(_locations.Profile, "AppData")]);
+
+    /// <summary>시험 훅: 재귀 삭제 중 자식을 열기 직전(부모 최종 경로, 자식 이름). 부모 · 조상 바꿔치기를 흉내 낸다.</summary>
+    internal Action<string, string>? BeforeOpenChild { get; set; }
+
+    /// <summary>시험 훅: 휴지통 이동에서 부모를 고정한 뒤, 이동 직전 확인 바로 전에 부른다.</summary>
+    internal Action<GuardedItem>? BeforeRecycleVerify { get; set; }
 
     // ---- 항목 ID 입구 ----
 
@@ -180,7 +186,7 @@ public sealed partial class Cleaner
     }
 
     /// <summary>확인한 핸들로 지운다. 폴더는 안을 먼저(자식도 하나하나 PathGuard로 열어 확인) 지운다.</summary>
-    private static bool DeleteRecursive(GuardedItem item, PathGuard guard, List<string> failures, Func<bool>? isCancelled)
+    private bool DeleteRecursive(GuardedItem item, PathGuard guard, List<string> failures, Func<bool>? isCancelled)
     {
         if (item.Kind == GuardedKind.Directory)
         {
@@ -198,6 +204,7 @@ public sealed partial class Cleaner
                     failures.Add("취소됨");
                     return false;
                 }
+                BeforeOpenChild?.Invoke(item.FinalPath, c.Name);
                 using var child = guard.OpenChild(item, c.Name, GuardAccess.Delete, out var rej);
                 if (child is null)
                 {
@@ -240,6 +247,19 @@ public sealed partial class Cleaner
         if (check is not null)
         {
             report.SkippedItems.Add(new(display, check));
+            return;
+        }
+        // 검사한 그 객체를 옮기는지 보장한다(TOCTOU): 부모 폴더를 공유 삭제 없이 고정하고, 고정한 뒤 다시 확인한다
+        using var pin = RecycleIdentity.PinParent(item, out var pinReason);
+        if (pin is null)
+        {
+            report.SkippedItems.Add(new(display, pinReason ?? "상위 폴더를 고정할 수 없음"));
+            return;
+        }
+        BeforeRecycleVerify?.Invoke(item);
+        if (RecycleIdentity.Verify(item) is { } mismatch)
+        {
+            report.SkippedItems.Add(new(display, mismatch));
             return;
         }
         var outcome = _trasher.MoveToRecycleBin(item);

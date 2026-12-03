@@ -8,9 +8,8 @@ public readonly record struct WalkEntry(string FullPath, string Name, bool IsDir
     DateTimeOffset LastWriteTime)
 {
     public bool IsReparsePoint => (Attributes & Win32.FILE_ATTRIBUTE_REPARSE_POINT) != 0;
-    /// <summary>클라우드 placeholder · 오프라인(열면 내려받기 유발 또는 내용이 로컬에 없음)</summary>
-    public bool IsCloudOrOffline => (Attributes & (Win32.FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS
-                                                   | Win32.FILE_ATTRIBUTE_RECALL_ON_OPEN | Win32.FILE_ATTRIBUTE_OFFLINE)) != 0;
+    /// <summary>클라우드 placeholder · 오프라인 · 동기화 대상(열면 내려받기 유발, 내용이 로컬에 없음, 지우면 클라우드에서도 지워짐)</summary>
+    public bool IsCloudOrOffline => (Attributes & Win32.CloudAttributes) != 0;
 }
 
 public sealed record Measurement(long Bytes, int FileCount, DateTimeOffset? NewestWrite, bool HadUnreadable,

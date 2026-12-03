@@ -130,12 +130,38 @@ public class AppInventoryTests
         var apps = AppInventory.Build([],
         [
             new PackageRecord { FullName = "f", FamilyName = "f", DisplayName = "VCLibs", IsFramework = true },
-            new PackageRecord { FullName = "s", FamilyName = "s", DisplayName = "Shell", NonRemovable = true },
+            new PackageRecord { FullName = "r", FamilyName = "r", DisplayName = "Lang", IsResourcePackage = true },
+            new PackageRecord { FullName = "s", FamilyName = "s", DisplayName = "Shell", IsSystemSigned = true },
+            new PackageRecord { FullName = "b", FamilyName = "b", DisplayName = "Edge", InUninstallBlocklist = true },
             new PackageRecord { FullName = "n", FamilyName = "n", DisplayName = "Notes" },
         ]);
-        Assert.Equal(2, apps.Count);
+        Assert.Equal(3, apps.Count);
         Assert.Equal(UninstallKind.none, apps.Single(a => a.Name == "Shell").UninstallKind);
+        Assert.Equal(UninstallKind.none, apps.Single(a => a.Name == "Edge").UninstallKind);
+        Assert.Contains("차단", apps.Single(a => a.Name == "Edge").UninstallNote);
         Assert.Equal(UninstallKind.msixPackage, apps.Single(a => a.Name == "Notes").UninstallKind);
+    }
+
+    /// <summary>
+    /// 이 PC(또는 CI 러너)의 실제 패키지에서 NonRemovable 판정이 <c>Get-AppxPackage</c>의 NonRemovable과 하나도 다르지 않은지(읽기만 한다).
+    /// </summary>
+    [Fact]
+    public void MsixNonRemovableMatchesGetAppxPackageExactly()
+    {
+        var errors = new List<string>();
+        var ours = AppInventory.ReadPackages(errors).ToDictionary(p => p.FullName, p => p.NonRemovable, StringComparer.OrdinalIgnoreCase);
+        if (ours.Count == 0) Assert.Skip("이 환경에는 MSIX 패키지가 없음: " + string.Join("; ", errors));
+        var (code, output) = Links.Run("powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+            "Get-AppxPackage | ForEach-Object { $_.PackageFullName + '|' + $_.NonRemovable }");
+        Assert.True(code == 0, output);
+        var theirs = output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(l => l.Split('|')).Where(a => a.Length == 2)
+            .ToDictionary(a => a[0], a => bool.Parse(a[1]), StringComparer.OrdinalIgnoreCase);
+        var compared = ours.Keys.Intersect(theirs.Keys, StringComparer.OrdinalIgnoreCase).ToList();
+        Assert.True(compared.Count > 0, "비교할 패키지가 없음");
+        var diff = compared.Where(k => ours[k] != theirs[k]).Select(k => $"{k}: 우리 {ours[k]} / Get-AppxPackage {theirs[k]}").ToList();
+        Assert.True(diff.Count == 0, string.Join("\n", diff));
+        Assert.Contains(compared, k => theirs[k]); // 시스템 패키지가 적어도 하나는 있다
     }
 
     [Fact]
@@ -187,7 +213,7 @@ public class RealProfileJunctionTests
                         && !c.Name.StartsWith("OneDrive", StringComparison.OrdinalIgnoreCase))
             .ToList();
         if (links.Count == 0) Assert.Skip("이 PC 프로필에 사용자가 만든 정션이 없음");
-        var guard = new PathGuard([profile], UserLocations.Current.ProtectedFolders(), UserLocations.Current.OneDriveRoots);
+        var guard = new PathGuard([profile], UserLocations.Current.ProtectedFolders(), UserLocations.Current.CloudRoots);
         foreach (var link in links)
         {
             // 정션 너머의 경로: 열기 전에 조상 검사에서 거부(정션 대상은 열지 않는다)

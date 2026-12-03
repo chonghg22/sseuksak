@@ -68,7 +68,7 @@ public sealed class PathGuard
 {
     private readonly string[] _rootCandidates;
     private readonly string[] _protected;
-    private readonly string[] _oneDrive;
+    private readonly string[] _cloudRoots;
     private readonly string[] _excluded;
     private readonly string _systemRoot;
 
@@ -76,10 +76,10 @@ public sealed class PathGuard
 
     /// <param name="allowedRoots">이 폴더들 안만 허용한다. 없는 폴더 · 링크를 거치는 폴더는 쓰지 않는다.</param>
     /// <param name="protectedPaths">그 폴더 자체를 거부할 목록.</param>
-    /// <param name="oneDriveRoots">그 아래 전체를 거부할 OneDrive 루트(열지도 않는다).</param>
+    /// <param name="cloudRoots">그 아래 전체를 거부할 클라우드 동기화 루트(OneDrive · Dropbox · Google Drive · iCloud · Box …, 열지도 않는다).</param>
     /// <param name="excludedRoots">그 아래 전체를 거부할 다른 영역(예: 휴지통 모드의 AppData).</param>
     public PathGuard(IEnumerable<string> allowedRoots, IEnumerable<string>? protectedPaths = null,
-        IEnumerable<string>? oneDriveRoots = null, IEnumerable<string>? excludedRoots = null)
+        IEnumerable<string>? cloudRoots = null, IEnumerable<string>? excludedRoots = null)
     {
         _rootCandidates = allowedRoots.Select(r => PathSyntax.TryNormalize(r, out var n, out _) ? n : null)
             .Where(n => n is not null).Select(n => n!).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
@@ -92,8 +92,8 @@ public sealed class PathGuard
         _protected = prot.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
         var od = new List<string>();
-        foreach (var p in oneDriveRoots ?? []) AddBothForms(od, p);
-        _oneDrive = od.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        foreach (var p in cloudRoots ?? []) AddBothForms(od, p);
+        _cloudRoots = od.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var excl = new List<string>();
         foreach (var p in excludedRoots ?? []) AddBothForms(excl, p);
         _excluded = excl.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
@@ -162,7 +162,7 @@ public sealed class PathGuard
         if (fn.Length <= 3) return null;
         if (AncestorCheck(fn) != PathRejection.None) return null;
         if (Win32.GetDriveType(PathSyntax.DriveRoot(fn)) != Win32.DRIVE_FIXED) return null;
-        if (IsSystemArea(fn) || IsOneDrive(fn) || IsExcluded(fn)) return null;
+        if (IsSystemArea(fn) || IsCloudRoot(fn) || IsExcluded(fn)) return null;
         if (!Win32.TryGetId(h, out var id)) return null;
         return new ResolvedRoot(fn, id.VolumeSerialNumber, id.FileId);
     }
@@ -184,7 +184,7 @@ public sealed class PathGuard
         if (normalized.Length > PathSyntax.MaxPathLength) { rejection = PathRejection.PathTooLong; return null; }
 
         // 문자열 단계에서 미리 거르는 것(디스크를 읽기 전에)
-        if (IsOneDrive(normalized)) { rejection = PathRejection.OneDrive; return null; }
+        if (IsCloudRoot(normalized)) { rejection = PathRejection.CloudSyncFolder; return null; }
         if (IsExcluded(normalized)) { rejection = PathRejection.ExcludedArea; return null; }
         if (IsSystemArea(normalized)) { rejection = PathRejection.SystemArea; return null; }
 
@@ -264,7 +264,7 @@ public sealed class PathGuard
 
             if (Win32.GetDriveType(PathSyntax.DriveRoot(final)) != Win32.DRIVE_FIXED) { rejection = PathRejection.NotFixedDrive; return null; }
             if (IsSystemArea(final)) { rejection = PathRejection.SystemArea; return null; }
-            if (IsOneDrive(final)) { rejection = PathRejection.OneDrive; return null; }
+            if (IsCloudRoot(final)) { rejection = PathRejection.CloudSyncFolder; return null; }
             if (IsExcluded(final)) { rejection = PathRejection.ExcludedArea; return null; }
 
             // 최종 경로(subst · 8.3이 풀린 꼴)의 조상에도 reparse point가 없어야 한다.
@@ -349,7 +349,7 @@ public sealed class PathGuard
                                     || parts[0].Equals("Recovery", StringComparison.OrdinalIgnoreCase));
     }
 
-    private bool IsOneDrive(string normalized) => _oneDrive.Any(e => PathSyntax.IsSameOrUnder(normalized, e));
+    private bool IsCloudRoot(string normalized) => _cloudRoots.Any(e => PathSyntax.IsSameOrUnder(normalized, e));
 
     private bool IsExcluded(string normalized) => _excluded.Any(e => PathSyntax.IsSameOrUnder(normalized, e));
 

@@ -175,7 +175,7 @@ public sealed class JunkScanner
         var items = new List<JunkItem>();
         var unreadable = new List<string>();
         var skipped = new List<SkippedRoot>();
-        var probe = new PathGuard([], [], Locations.OneDriveRoots);
+        var probe = new PathGuard([], [], Locations.CloudRoots);
 
         // 허용 루트로 쓸 수 있는지(있고, 조상 · 자신이 정션 · 링크가 아니고, OneDrive 밖) 확인하는 도구
         bool Usable(string root, out bool exists)

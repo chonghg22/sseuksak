@@ -31,6 +31,9 @@ jobs:
       # CI 러너는 관리자라 심볼릭 링크 시험을 건너뛰지 않는다. 실제 휴지통 시험도 여기서만 돈다.
       SWEEPLY_REQUIRE_SYMLINKS: "1"
       SWEEPLY_TEST_REAL_RECYCLE: "1"
+      # VHD를 만들어 캐시 폴더 안에 마운트하는 시험(diskpart, 관리자)과 Cloud Files 가짜 동기화 루트 시험은 건너뛰지 않는다
+      SWEEPLY_TEST_VHD: "1"
+      SWEEPLY_REQUIRE_CLOUDFILES: "1"
     steps:
       - uses: actions/checkout@v4
 
@@ -67,6 +70,26 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           & $exe apps --json | Out-Null
           if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: NativeAOT 게시 · 실행(엔진 연기 시험 + 읽기 전용 CLI)
+        run: |
+          dotnet publish tests/Sweeply.AotSmoke -c Release -r win-x64 -o out/aot-smoke
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # DryRun: IFileOperation 생성 · 셸 항목 · 진행 싱크 · 이동 직전 확인(소스 생성 COM)
+          & out/aot-smoke/Sweeply.AotSmoke.exe --require-aot
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # 실제 휴지통 이동(임시 폴더의 시험 파일 하나)
+          & out/aot-smoke/Sweeply.AotSmoke.exe --require-aot --real
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          dotnet publish src/Sweeply.Scan -c Release -r win-x64 -p:PublishAot=true -o out/scan-aot
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          & out/scan-aot/sweeply-scan.exe junk --json | Out-File -Encoding utf8 junk-aot.json
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $j = Get-Content junk-aot.json -Raw | ConvertFrom-Json
+          if (-not $j.readOnly) { Write-Error "AOT CLI: readOnly가 아님"; exit 1 }
+          & out/scan-aot/sweeply-scan.exe apps --json | Out-Null
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Write-Host "NativeAOT 게시 · 실행 통과"
 
       - name: 시험 결과 올리기
         if: always()
