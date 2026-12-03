@@ -522,10 +522,15 @@ struct SizeText: View {
     var dim = false
     var font: Font = F.rowSize
     var unitFont: Font = F.rowUnit
+    /// 숫자 앞에 붙는 작은 말(예: simctl 런타임 크기는 "최대")
+    var prefix: String? = nil
 
     var body: some View {
         let parts = ByteParts(bytes)
         HStack(alignment: .firstTextBaseline, spacing: 2) {
+            if let prefix {
+                Text(prefix).font(unitFont).foregroundStyle(P.text.opacity(0.55)).padding(.trailing, 2)
+            }
             Text(parts.number).font(font).tracking(-0.3)
                 .foregroundStyle(dim ? P.text.opacity(0.6) : P.text)
             Text(parts.unit).font(unitFont).foregroundStyle(P.text.opacity(0.55))
@@ -533,7 +538,7 @@ struct SizeText: View {
         .lineLimit(1)
         .fixedSize()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(parts.text)
+        .accessibilityLabel(prefix.map { "\($0) \(parts.text)" } ?? parts.text)
     }
 }
 

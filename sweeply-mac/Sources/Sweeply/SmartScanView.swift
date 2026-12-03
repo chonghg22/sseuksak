@@ -184,7 +184,7 @@ private struct SmartScanHero: View {
             .accessibilityElement(children: .combine)
         case .results:
             VStack(spacing: 2) {
-                Text("지금 비울 수 있어요").font(F.heroCaption).foregroundStyle(P.textSecondary)
+                Text(model.selectedSizeIsUpperBound ? "최대로 비울 수 있어요" : "지금 비울 수 있어요").font(F.heroCaption).foregroundStyle(P.textSecondary)
                 CountingBytes(bytes: Double(model.selectedSize) * reveal,
                               numberFont: .system(size: min(62, ringSize * 0.22), weight: .heavy).monospacedDigit())
                     .motion(Theme.Motion.spring, value: model.selectedSize)
@@ -203,7 +203,7 @@ private struct SmartScanHero: View {
                         .motion(Theme.Motion.snappy, value: model.cleanFraction)
                     Text("%").font(F.heroUnit).foregroundStyle(P.text.opacity(0.75))
                 }
-                Text("\(shortBytes(model.cleanTotalBytes)) 비우는 중")
+                Text("\(model.cleanedSummary.contains { $0.category == .simulatorRuntimes } ? "최대 " : "")\(shortBytes(model.cleanTotalBytes)) 비우는 중")
                     .font(F.heroNote)
                     .foregroundStyle(P.teal)
             }
@@ -507,13 +507,14 @@ private struct CategoryRow: View {
                             .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(P.text.opacity(hovering || isExpanded ? 0.55 : 0.0))
                             .rotationEffect(.degrees(isExpanded ? 180 : 0))
-                        SizeText(bytes: total, dim: state == .off)
+                        SizeText(bytes: total, dim: state == .off,
+                                 prefix: category == .simulatorRuntimes && total > 0 ? "최대" : nil)
                             .padding(.trailing, 6)
                     }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(category.title), \(shortBytes(total))")
+                .accessibilityLabel("\(category.title), \(category == .simulatorRuntimes && total > 0 ? "최대 " : "")\(shortBytes(total))")
                 .accessibilityValue(isExpanded ? "펼침" : "접힘")
                 .accessibilityHint("항목 목록을 \(isExpanded ? "접습니다" : "펼칩니다")")
 
@@ -579,7 +580,8 @@ private struct JunkItemRow: View {
                     .help(item.note ?? item.displayPath)
             }
             Spacer(minLength: 8)
-            Text(item.simulator != nil && item.simulator?.sizeBytes == nil ? "용량 정보 없음" : shortBytes(item.size))
+            Text(item.simulator != nil && item.simulator?.sizeBytes == nil ? "용량 정보 없음"
+                 : item.sizeIsUpperBound ? "최대 \(shortBytes(item.size))" : shortBytes(item.size))
                 .font(F.itemSize)
                 .foregroundStyle(P.text.opacity(isOn ? 0.85 : 0.5))
         }
@@ -681,7 +683,13 @@ private struct CleanSummaryList: View {
                 ForEach(model.cleanedSummary, id: \.category) { entry in
                     CategoryShell(category: entry.category, subtitle: "항목 \(entry.count)개") {
                         HStack(spacing: 12) {
-                            SizeText(bytes: entry.bytes)
+                            if !entry.measured {
+                                Text("측정 못 함").font(F.itemSize).foregroundStyle(P.textSecondary)
+                            } else {
+                                // 정리 중에는 simctl이 알려 준 최대치, 끝나면 디스크 여유로 잰 실제 확보량
+                                SizeText(bytes: entry.bytes,
+                                         prefix: model.phase == .cleaning && entry.category == .simulatorRuntimes && entry.bytes > 0 ? "최대" : nil)
+                            }
                             ZStack {
                                 if model.phase == .cleaning {
                                     Spinner(size: 16)
@@ -706,7 +714,7 @@ private struct CleanSummaryList: View {
                             SkippedList(skipped: report.skipped)
                         } else {
                             NoticeCard(tone: .success, symbol: "checkmark", title: "건너뛴 항목 없이 모두 정리했어요",
-                                       message: "앱이 필요할 때 캐시를 다시 만들어요.")
+                                       message: doneMessage)
                         }
                     }
                     .padding(.top, 6)
@@ -719,6 +727,21 @@ private struct CleanSummaryList: View {
     }
 }
 
+private extension CleanSummaryList {
+    /// 정리한 것에 맞는 뒷말. 시뮬레이터는 캐시처럼 저절로 다시 생기지 않는다.
+    var doneMessage: String {
+        let selected = model.cleanedSummary.map(\.category)
+        var lines: [String] = []
+        if selected.contains(where: { $0 != .simulatorRuntimes }) {
+            lines.append("앱이 필요할 때 캐시를 다시 만들어요.")
+        }
+        if selected.contains(.simulatorRuntimes) {
+            lines.append("시뮬레이터 런타임은 Xcode 설정 > Components에서 다시 받을 수 있고, 기기는 Xcode에서 새로 만들 수 있어요.")
+        }
+        return lines.joined(separator: "\n")
+    }
+}
+
 // MARK: - 정리 전 확인
 
 private struct CleanConfirmSheet: View {
@@ -727,7 +750,7 @@ private struct CleanConfirmSheet: View {
     let onConfirm: () -> Void
 
     var body: some View {
-        ConfirmSheet(symbol: "sparkles", title: "\(shortBytes(model.selectedSize))를 정리할까요?",
+        ConfirmSheet(symbol: "sparkles", title: title,
                      confirmTitle: "정리하기", onCancel: onCancel, onConfirm: onConfirm) {
             VStack(alignment: .leading, spacing: 14) {
                 VStack(spacing: 0) {
@@ -738,7 +761,8 @@ private struct CleanConfirmSheet: View {
                             Text(category.title).font(F.bodyStrong).foregroundStyle(P.text)
                             Text("\(model.selectedCount(in: category))개").font(F.caption).foregroundStyle(P.textTertiary)
                             Spacer()
-                            SizeText(bytes: model.selectedSize(in: category), font: .system(size: 14, weight: .bold).monospacedDigit(), unitFont: .system(size: 10.5, weight: .semibold))
+                            SizeText(bytes: model.selectedSize(in: category), font: .system(size: 14, weight: .bold).monospacedDigit(), unitFont: .system(size: 10.5, weight: .semibold),
+                                     prefix: category == .simulatorRuntimes && model.selectedSize(in: category) > 0 ? "최대" : nil)
                         }
                         .padding(.vertical, 8)
                         if index < selectedCategories.count - 1 {
@@ -757,7 +781,7 @@ private struct CleanConfirmSheet: View {
                             HStack(alignment: .firstTextBaseline, spacing: 10) {
                                 Text(item.name).font(F.bodyStrong).foregroundStyle(P.text).lineLimit(1)
                                 Spacer(minLength: 8)
-                                Text(item.simulator?.sizeBytes == nil ? "용량 정보 없음" : shortBytes(item.size))
+                                Text(item.simulator?.sizeBytes == nil ? "용량 정보 없음" : "최대 \(shortBytes(item.size))")
                                     .font(F.caption).foregroundStyle(P.textSecondary)
                             }
                             .padding(.vertical, 7)
@@ -780,9 +804,15 @@ private struct CleanConfirmSheet: View {
                         SheetNote(tone: .warning, symbol: "exclamationmark.triangle.fill",
                                   text: "'주의' 항목이 들어 있어요. 지운 뒤 다시 내려받아야 할 수 있어요.")
                     }
-                    if !simulatorItems.isEmpty {
+                    if simulatorItems.contains(where: { $0.simulator?.unavailableDevices == nil }) {
                         SheetNote(tone: .warning, symbol: "iphone",
                                   text: "시뮬레이터 런타임은 지우면 다시 받는 데 오래 걸려요. 파일을 직접 지우지 않고 Xcode(xcrun simctl)에 지우기를 맡겨요.")
+                        SheetNote(tone: .neutral, symbol: "gauge.with.dots.needle.33percent",
+                                  text: "런타임 용량은 simctl이 알려 준 최대치예요. Apple 원본 파일이 남으면 실제로는 덜 비워질 수 있어요. 비운 양은 정리 전후 디스크 여유로 재서 알려 드려요.")
+                    }
+                    if simulatorItems.contains(where: { $0.simulator?.unavailableDevices != nil }) {
+                        SheetNote(tone: .warning, symbol: "iphone.slash",
+                                  text: "지원 끝난 시뮬레이터 기기와 그 안의 앱 데이터를 Xcode(xcrun simctl delete unavailable)로 지워요. 미리 알 수 있는 용량은 없어요.")
                     }
                     if model.selectedItems.contains(where: { $0.category != .simulatorRuntimes }) {
                         SheetNote(tone: .neutral, symbol: "bolt.fill",
@@ -797,6 +827,12 @@ private struct CleanConfirmSheet: View {
                 }
             }
         }
+    }
+
+    /// 런타임 크기는 최대치라 "최대"를 붙이고, 용량을 모르는 것(지원 끝난 기기)만 골랐으면 개수로 묻는다.
+    private var title: String {
+        if model.selectedSize == 0 { return "\(model.selectedItems.count)개 항목을 정리할까요?" }
+        return "\(model.selectedSizeIsUpperBound ? "최대 " : "")\(shortBytes(model.selectedSize))를 정리할까요?"
     }
 
     private var selectedCategories: [JunkCategory] {

@@ -26,6 +26,13 @@ public final class Cleaner: @unchecked Sendable {
     let trasher: Trasher
     let home: URL
     let simctl: (any Simctl)?
+    /// 디스크 여유 공간(바이트). simctl 정리 전후에 재서 실제 확보량을 구한다.
+    /// 실제 사용자 환경에서만 넣는다. nil이면 재지 않는다(시험 · 가짜 홈).
+    public var freeSpace: (@Sendable () -> Int64?)?
+    /// `simctl runtime delete`는 바로 돌아오고 Xcode가 뒤에서 지운다(목록에 "Deleting"으로 남는다).
+    /// 디스크 여유를 재기 전에 지운 런타임이 목록에서 사라질 때까지 이만큼 기다린다.
+    public var runtimeSettleTimeout: TimeInterval = 180
+    public var runtimeSettlePollInterval: TimeInterval = 1
     /// 앱을 휴지통으로 옮긴 뒤 Launchpad · Dock에 남은 그 앱의 칸을 없앤다(실제 환경에서만 넣는다. 시험 · 가짜 홈은 nil).
     public var appLeftovers: AppLeftoverCleaner?
 
@@ -47,6 +54,15 @@ public final class Cleaner: @unchecked Sendable {
             home: locations.home,
             simctl: simctl ?? (locations.home == UserLocations.current.home ? SystemSimctl() : nil)
         )
+        if locations.home == UserLocations.current.home {
+            let home = locations.home
+            freeSpace = { Cleaner.volumeFreeBytes(at: home) }
+        }
+    }
+
+    /// 그 폴더가 있는 볼륨의 여유 공간. 지울 수 있는 캐시(purgeable)는 넣지 않은 값이라 보수적이다.
+    public static func volumeFreeBytes(at url: URL) -> Int64? {
+        (try? url.resourceValues(forKeys: [.volumeAvailableCapacityKey]))?.volumeAvailableCapacity.map(Int64.init)
     }
 
     // MARK: - 항목 ID로 정리
@@ -63,6 +79,10 @@ public final class Cleaner: @unchecked Sendable {
         let ordered = itemIDs.sorted { a, b in
             (a == unavailableID) != (b == unavailableID) ? a == unavailableID : a < b
         }
+        // simctl 정리는 처음 부르기 직전과 모두 끝난 뒤의 디스크 여유를 잰다(파일 지우기는 그 뒤에 한다).
+        var freeBefore: Int64?
+        var measuredOnce = false
+        var deletedRuntimes: Set<String> = []
         for id in ordered {
             guard let item = result.item(id: id) else {
                 report.skipped.append(.init(path: id, reason: "스캔 결과에 없는 항목"))
@@ -86,15 +106,20 @@ public final class Cleaner: @unchecked Sendable {
                           current.simulator == info else {
                         throw SimulatorError("스캔 뒤 런타임 또는 기기 정보가 바뀌었습니다. 다시 스캔하세요.")
                     }
+                    if !measuredOnce {
+                        measuredOnce = true
+                        freeBefore = freeSpace?()
+                    }
                     if info.unavailableDevices != nil {
                         _ = try simctl.run(.deleteUnavailable)
                     } else {
                         _ = try simctl.run(.deleteRuntime(info.identifier))
+                        deletedRuntimes.insert(info.identifier)
                     }
                     report.processedCount += 1
-                    // simctl은 지우기를 뒤에서 이어 할 수 있고, 용량은 이미지 크기일 뿐 실제로 확보한 양이 아니다.
-                    // 그래서 확보 용량(freedBytes)에 더하지 않는다.
-                    report.notes.append("\(item.name): simctl 정리 요청 완료 · 실제 확보 용량은 디스크 여유 공간에서 확인하세요.")
+                    report.simulatorCount += 1
+                    // simctl이 알려 준 크기는 최대치일 뿐이다. 확보량은 아래에서 디스크 여유 차이로 잰다.
+                    report.simulatorReportedBytes += info.sizeBytes ?? 0
                 } catch {
                     report.skipped.append(.init(path: item.name, reason: Cleaner.reason(for: error)))
                 }
@@ -102,8 +127,44 @@ public final class Cleaner: @unchecked Sendable {
             }
             targets += item.targets.map { URL(fileURLWithPath: $0, isDirectory: false) }
         }
+        if report.simulatorCount > 0 {
+            if freeBefore != nil, !deletedRuntimes.isEmpty, let simctl {
+                report.simulatorStillDeleting = !waitUntilGone(deletedRuntimes, simctl: simctl, isCancelled: isCancelled)
+            }
+            if let before = freeBefore, let after = freeSpace?() {
+                let measured = max(0, after - before)
+                report.simulatorMeasuredBytes = measured
+                report.freedBytes += measured
+            }
+            report.notes.append(Cleaner.simulatorNote(report))
+        }
         report.merge(remove(targets, mode: .delete, isCancelled: isCancelled, progress: progress))
         return report
+    }
+
+    /// 지운 런타임이 `simctl runtime list`에서 모두 사라지면 true. 시간이 다 되거나 취소되면 false.
+    func waitUntilGone(_ identifiers: Set<String>, simctl: any Simctl, isCancelled: () -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(runtimeSettleTimeout)
+        while true {
+            if let data = try? simctl.run(.runtimes),
+               let rows = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+               identifiers.isDisjoint(with: rows.keys) {
+                return true
+            }
+            if isCancelled() || Date() >= deadline { return false }
+            Thread.sleep(forTimeInterval: runtimeSettlePollInterval)
+        }
+    }
+
+    /// simctl 정리 결과 안내. 잰 값만 확보량으로 말하고, simctl이 알려 준 크기는 "최대"로만 말한다.
+    public static func simulatorNote(_ report: CleanReport) -> String {
+        let reported = report.simulatorReportedBytes > 0 ? " simctl이 알려 준 크기는 최대 \(formatBytes(report.simulatorReportedBytes))예요." : ""
+        guard let measured = report.simulatorMeasuredBytes else {
+            return "시뮬레이터 \(report.simulatorCount)개를 Xcode(simctl)로 정리했어요. 실제 확보량은 잴 수 없었어요.\(reported) 디스크 여유 공간에서 확인하세요."
+        }
+        let pending = report.simulatorStillDeleting ? " Xcode가 아직 지우는 중이라 나중에 더 늘 수 있어요." : ""
+        return "시뮬레이터 \(report.simulatorCount)개를 Xcode(simctl)로 정리했어요. 정리 전후 디스크 여유가 \(formatBytes(measured)) 늘었어요.\(pending)\(reported)"
+            + " Apple 원본 파일이 /System/Library/AssetsV2에 남으면 표시보다 덜 비워져요."
     }
 
     /// 큰 파일 스캔 결과에서 고른 파일을 휴지통으로 옮긴다.

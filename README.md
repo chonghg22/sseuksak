@@ -61,7 +61,7 @@ curl -fsSL https://raw.githubusercontent.com/chonghg22/sweeply/main/install.sh |
 - **주의**: 지우면 다시 내려받아야 하거나 되돌릴 수 없다. 기본으로 해제하고, 무엇을 잃는지 한 줄로 보여 준다.
 - **안내만**: 용량만 보여 준다. Docker 데이터는 Sweeply가 지우지 않는다 — Docker Desktop의 정리 기능이나 `docker system prune`을 쓴다.
 
-시뮬레이터 런타임은 `xcrun simctl runtime list -j`가 알려 주는 플랫폼 · 버전 · 빌드 · 용량 · 마지막 사용일 · 삭제 가능 여부를 그대로 보여 준다. 버전마다 직접 고르며 분류 스위치를 켜도 한꺼번에 고르지 않는다. 현재 Xcode가 고른 기본 런타임과 플랫폼마다 가장 높은 버전은 "사용 중"으로 표시하고 고를 수 없다. Xcode의 기본 런타임을 확인할 수 없거나 simctl이 삭제 불가로 알린 런타임도 고를 수 없다. Xcode가 없거나 simctl · `xcodebuild -showsdks`가 실패하면 이 분류는 보이지 않는다. 지운 런타임은 Xcode 설정이나 `xcodebuild -downloadPlatform`으로 다시 받아야 하며 오래 걸린다. 용량은 simctl이 알린 이미지 크기이고, 지운 뒤 확보한 양으로 세지 않는다(simctl이 뒤에서 이어 지울 수 있다).
+시뮬레이터 런타임은 `xcrun simctl runtime list -j`가 알려 주는 플랫폼 · 버전 · 빌드 · 용량 · 마지막 사용일 · 삭제 가능 여부를 그대로 보여 준다. 버전마다 직접 고르며 분류 스위치를 켜도 한꺼번에 고르지 않는다. 현재 Xcode가 고른 기본 런타임과 플랫폼마다 가장 높은 버전은 "사용 중"으로 표시하고 고를 수 없다. Xcode의 기본 런타임을 확인할 수 없거나 simctl이 삭제 불가로 알린 런타임도 고를 수 없다. Xcode가 없거나 simctl · `xcodebuild -showsdks`가 실패하면 이 분류는 보이지 않는다. 지운 런타임은 Xcode 설정이나 `xcodebuild -downloadPlatform`으로 다시 받아야 하며 오래 걸린다. 용량은 simctl이 알린 이미지 크기라 "최대"로 표시한다. Apple 원본 자산이 `/System/Library/AssetsV2`에 남으면 실제로는 훨씬 덜 비워질 수 있다(예: iOS 18.6 8.84GB를 지웠을 때 약 1GB, 같은 런타임을 다시 받아 지웠을 때 거의 0). 그래서 정리 결과의 확보 용량은 simctl 정리 직전과, 지운 런타임이 `simctl runtime list`에서 사라진 뒤(최대 3분 기다림)의 디스크 여유 공간 차이로 잰다. 잴 수 없으면 "측정 못 함"으로 두고 확보 용량에 넣지 않는다.
 
 브라우저는 캐시 폴더만 다룬다. 방문 기록 · 쿠키 · 로그인 정보 · 프로필 데이터는 건드리지 않는다. 캐시 폴더는 폴더 자체를 남기고 그 안의 내용만 지운다.
 
@@ -116,7 +116,7 @@ curl -fsSL https://raw.githubusercontent.com/chonghg22/sweeply/main/install.sh |
 - 검사와 실제 삭제 사이의 아주 짧은 틈에 같은 사용자 권한의 다른 프로그램이 경로를 링크로 바꾸는 경우까지는 막지 못한다.
 - 큰 파일 · 앱 관련 파일은 스캔 뒤 같은 경로에 다른 파일이 생기면 그 파일을 휴지통으로 옮긴다(휴지통에서 되돌릴 수 있다).
 - 하드 링크가 걸린 파일은 지워도 다른 이름이 남아 있으면 공간이 생기지 않는다(확보 용량이 실제보다 크게 보일 수 있다).
-- 시뮬레이터 런타임은 simctl이 지운다. Sweeply는 simctl의 성공 · 실패만 알고, 실제로 확보된 공간은 재지 않는다.
+- 시뮬레이터 런타임은 simctl이 지운다. 확보 용량은 정리 전후 디스크 여유 공간의 차이라, 그동안 다른 앱이 쓰거나 지운 양도 섞일 수 있다. 3분 안에 Xcode가 다 지우지 못하면 덜 잰 값이라고 알린다.
 
 ## AI 연결(MCP)
 
@@ -173,7 +173,7 @@ Cursor · 그 밖의 앱은 stdio 서버로 넣는다(Cursor는 항목에 `"type
 | `find_large_files` | 큰 파일 찾기(읽기만) | `min_size_mb`(기본 100), `folder`(홈 안), `limit` | `scan_id`, 파일(ID · 이름 · 경로 · 용량 · 수정일), 전체 개수 · 합계 |
 | `list_apps` | 앱 목록(읽기만) | `query`, `sort`(name · size), `include_sizes`, `limit` | 이름 · 번들 ID · 버전 · 경로 · 용량 · 실행 중 여부 |
 | `get_app_removal_plan` | 앱 하나와 딸린 파일(읽기만) | `bundle_id` 또는 `name` | `plan_id`, 항목(종류 · 일치 방식 · 경로 · 용량 · 등급 · 기본 선택) |
-| `clean_junk` | 정크를 **바로 삭제** | `scan_id`, `item_ids`, `allow_caution`, `confirm_token` | 미리보기(+토큰) 또는 실행 결과(확보 용량, 건너뜀과 사유) |
+| `clean_junk` | 정크를 **바로 삭제** | `scan_id`, `item_ids`, `allow_caution`, `confirm_token` | 미리보기(+토큰) 또는 실행 결과(확보 용량, 건너뜀과 사유, 시뮬레이터는 `simulator_measured_freed_bytes` · `simulator_reported_bytes`) |
 | `move_files_to_trash` | 큰 파일을 휴지통으로 | `scan_id`, `file_ids`, `confirm_token` | 〃 |
 | `uninstall_app` | 앱 · 딸린 파일을 휴지통으로 | `plan_id`, `item_ids`, `allow_caution`, `confirm_token` | 〃 · 실행 중인 앱은 거부 |
 

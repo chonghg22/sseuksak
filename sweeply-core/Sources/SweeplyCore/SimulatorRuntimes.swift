@@ -198,7 +198,8 @@ struct SimulatorInventory {
             let name = "\(Self.platformName(platform)) \(runtime.version ?? "버전 정보 없음") (\(runtime.build ?? "빌드 정보 없음"))"
             let note = [reason,
                         runtime.deletable == true ? "simctl 삭제 가능" : runtime.deletable == false ? "simctl 삭제 불가" : "삭제 가능 여부 정보 없음",
-                        "마지막 사용: \(Self.day(runtime.lastUsedAt) ?? "정보 없음")", "지우면 다시 받는 데 오래 걸림"].compactMap { $0 }.joined(separator: " · ")
+                        "마지막 사용: \(Self.day(runtime.lastUsedAt) ?? "정보 없음")", "지우면 다시 받는 데 오래 걸림",
+                        "용량은 최대치 · 실제로는 덜 비워질 수 있음"].compactMap { $0 }.joined(separator: " · ")
             items.append(JunkItem(id: "simulatorRuntimes:\(id)", category: .simulatorRuntimes, name: name,
                                   displayPath: id, safety: .caution, note: note, size: info.sizeBytes ?? 0,
                                   fileCount: 0, targets: [], simulator: info))

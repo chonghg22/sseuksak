@@ -15,6 +15,8 @@ public struct ConfirmationRequest: Sendable, Equatable {
     public var lines: [String]
     public var itemCount: Int
     public var totalBytes: Int64
+    /// 합계에 simctl 런타임 크기(최대치)가 들어 있으면 "최대"를 붙인다
+    public var totalIsUpperBound = false
     /// 주의 항목 경고(한 줄씩)
     public var warnings: [String]
     public var timeout: TimeInterval
@@ -35,7 +37,7 @@ public struct ConfirmationRequest: Sendable, Equatable {
     /// 확인 창 본문(한국어)
     public var message: String {
         var text = "「\(clientName)」에서 \(AppIdentity.displayName)로 다음을 \(permanent ? "지우려고" : "휴지통으로 옮기려고") 합니다.\n\n"
-        text += "\(actionTitle) · \(itemCount)개 · \(formatBytesShort(totalBytes))"
+        text += "\(actionTitle) · \(itemCount)개 · \(totalIsUpperBound ? "최대 " : "")\(formatBytesShort(totalBytes))"
         text += permanent ? " (바로 삭제 — 되돌릴 수 없음)" : " (휴지통으로 이동 — 되돌릴 수 있음)"
         text += "\n"
         let shown = lines.prefix(8)

@@ -13,6 +13,7 @@ private final class SimulatorMCPFake: Simctl, @unchecked Sendable {
         case .runtimes:
             value = [old: ["identifier": old, "platformIdentifier": "com.apple.platform.iphonesimulator", "version": "17.5", "build": "21F79", "sizeBytes": 8_000_000_000, "deletable": true],
                      current: ["identifier": current, "platformIdentifier": "com.apple.platform.iphonesimulator", "version": "18.2", "build": "22C150", "sizeBytes": 9_000_000_000, "deletable": true]]
+                .filter { id, _ in !deletes.contains(.deleteRuntime(id)) } // 지운 런타임은 목록에서 사라진다
         case .matches: value = ["iphoneos18.2": ["platform": "com.apple.platform.iphoneos", "sdkVersion": "18.2", "chosenRuntimeBuild": "22C150"]]
         case .sdks: value = [["platform": "iphonesimulator", "sdkVersion": "18.2"]]
         case .devices: value = ["devices": [String: [[String: Any]]]()] as [String: Any]
@@ -75,4 +76,52 @@ struct SimulatorMCPTests {
         } else { #expect(fake.deletes.isEmpty) }
         home.expectOutsideUntouched()
     }
+
+    @Test func runtimeSizesAreUpperBoundsAndResultReportsMeasuredSpace() throws {
+        let fake = SimulatorMCPFake()
+        let box = FreeSpaceBox([50_000_000_000, 53_500_000_000])
+        let home = try FakeHome(simctl: fake, freeSpace: { box.next() })
+        _ = try home.initialize()
+        let scan = try home.structured("scan_junk", ["category": "simulatorRuntimes"])
+        let old = try #require(scan["items"]?.arrayValue?.first { $0["version"] == "17.5" })
+        #expect(old["size"] == "최대 8 GB")
+        #expect(old["size_is_upper_bound"] == true)
+        let args: JSONValue = ["scan_id": try #require(scan["scan_id"]), "item_ids": .array([try #require(old["id"])]), "allow_caution": true]
+        let preview = try home.structured("clean_junk", args)
+        #expect(preview["total_is_upper_bound"] == true)
+        #expect(preview["summary"]?.stringValue?.contains("up to 8 GB") == true)
+        #expect(preview["warnings"]?.arrayValue?.contains { $0.stringValue?.contains("upper bounds") == true } == true)
+        let done = try home.structured("clean_junk", args.setting("confirm_token", try #require(preview["confirm_token"])))
+        let request = try #require(home.confirmer.requests.first)
+        #expect(request.totalIsUpperBound)
+        #expect(request.message.contains("최대 8 GB"))
+        #expect(request.message.contains("덜 비워질 수 있어요"))
+        #expect(done["status"] == "done")
+        #expect(done["simulator_count"] == .int(1))
+        #expect(done["simulator_measured_freed_bytes"] == .int(3_500_000_000))
+        #expect(done["simulator_reported_bytes"] == .int(8_000_000_000))
+        #expect(done["freed_bytes"] == .int(3_500_000_000))
+        #expect(done["summary"]?.stringValue?.contains("freed 3.5 GB, measured") == true)
+    }
+
+    @Test func unmeasuredSimulatorSpaceIsNullNotTheReportedSize() throws {
+        let fake = SimulatorMCPFake()
+        let home = try FakeHome(simctl: fake)
+        _ = try home.initialize()
+        let scan = try home.structured("scan_junk", ["category": "simulatorRuntimes"])
+        let old = try #require(scan["items"]?.arrayValue?.first { $0["version"] == "17.5" })
+        let args: JSONValue = ["scan_id": try #require(scan["scan_id"]), "item_ids": .array([try #require(old["id"])]), "allow_caution": true]
+        let preview = try home.structured("clean_junk", args)
+        let done = try home.structured("clean_junk", args.setting("confirm_token", try #require(preview["confirm_token"])))
+        #expect(done["simulator_measured_freed_bytes"] == .null)
+        #expect(done["freed_bytes"] == .int(0))
+        #expect(done["summary"]?.stringValue?.contains("could not be measured") == true)
+    }
+}
+
+private final class FreeSpaceBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [Int64]
+    init(_ values: [Int64]) { self.values = values }
+    func next() -> Int64? { lock.lock(); defer { lock.unlock() }; return values.isEmpty ? nil : values.removeFirst() }
 }

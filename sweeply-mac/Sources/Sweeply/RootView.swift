@@ -159,7 +159,7 @@ private struct NavItem: View {
             if smartScan.phase == .scanning || smartScan.phase == .cleaning {
                 Spinner(size: 11)
             } else if smartScan.phase == .results, smartScan.selectedSize > 0 {
-                Text(shortBytes(smartScan.selectedSize))
+                Text("\(smartScan.selectedSizeIsUpperBound ? "최대 " : "")\(shortBytes(smartScan.selectedSize))")
                     .font(.system(size: 10.5, weight: .bold).monospacedDigit())
                     .foregroundStyle(P.teal)
             }
