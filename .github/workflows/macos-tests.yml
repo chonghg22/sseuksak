@@ -21,5 +21,7 @@ jobs:
         run: swift --version
       - name: 빌드
         run: swift build
+      # 호스트 러너는 코어가 적어 병렬로 돌리면 시험끼리 GCD 전역 큐를 막는다
+      # (파이프 읽기 · asyncAfter가 늦어져 시간에 기대는 시험이 흔들림). 차례로 돌린다.
       - name: 시험
-        run: swift test
+        run: swift test --no-parallel
