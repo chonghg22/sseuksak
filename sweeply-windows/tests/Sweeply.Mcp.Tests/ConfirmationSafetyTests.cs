@@ -180,40 +180,177 @@ public class ConfirmationSafetyTests
         }
     }
 
-    // ---- 비대화형 세션의 휴지통 영구 삭제 경고 정책 ----
+    // ---- 비대화형 세션의 휴지통 정책: 휴지통으로 옮기지 않고 건너뛴다 ----
 
-    [Fact]
-    public void NukeWarningIsOnlyUsedInInteractiveSessions()
-    {
-        const uint FOF_ALLOWUNDO = 0x40, FOF_WANTNUKEWARNING = 0x4000, FOFX_RECYCLEONDELETE = 0x80000;
-        uint interactive = ShellTrasher.FlagsFor(true), nonInteractive = ShellTrasher.FlagsFor(false);
-        Assert.Equal(FOF_WANTNUKEWARNING, interactive & FOF_WANTNUKEWARNING);
-        Assert.Equal(0u, nonInteractive & FOF_WANTNUKEWARNING);
-        foreach (var f in new[] { interactive, nonInteractive })
-        {
-            Assert.Equal(FOF_ALLOWUNDO | FOFX_RECYCLEONDELETE, f & (FOF_ALLOWUNDO | FOFX_RECYCLEONDELETE));
-            Assert.Equal(ShellTrasher.OperationFlags & ~FOF_WANTNUKEWARNING, f & ~FOF_WANTNUKEWARNING); // 나머지는 같다
-        }
-    }
-
+    /// <summary>
+    /// 비대화형 세션(또는 판정 실패)에서는 셸의 <c>PreDeleteItem</c> 동작에 기대지 않고, 휴지통 이동 자체를 하지 않는다.
+    /// 실제 <see cref="ShellTrasher"/>(DryRun 아님)를 쓴다 — 셸 작업 전에 멈추므로 파일은 그대로다.
+    /// </summary>
     [Theory]
-    [InlineData(true)]
     [InlineData(false)]
     [InlineData(null)] // 판정 실패 → 비대화형으로
-    public void ShellTrasherPicksFlagsFromTheSession(bool? interactive)
+    public void NonInteractiveSessionSkipsTheRecycleBinEntirely(bool? interactive)
     {
         using var fp = new FakeProfile();
         string file = fp.Write(fp.P(@"Downloads\a.bin"), new string('a', 2000));
-        var trasher = new ShellTrasher
-        {
-            DryRun = true, // 셸 작업은 부르지 않는다(마지막 확인까지)
-            IsInteractiveSession = () => interactive ?? throw new InvalidOperationException("판정 실패"),
-        };
+        var trasher = new ShellTrasher { IsInteractiveSession = () => interactive ?? throw new InvalidOperationException("판정 실패") };
+        Assert.Equal(ShellTrasher.NonInteractiveSkipReason, trasher.CanRecycle(file, 2000));
         var cleaner = new Cleaner(fp.Locations, trasher);
         var scan = new LargeFileScanner(fp.Locations, minimumSize: 1000).Scan();
         var report = cleaner.MoveToRecycleBin(scan.Files.Select(f => f.Id).ToHashSet(), scan);
         Assert.True(File.Exists(file));
+        Assert.Equal(0, report.ProcessedCount);
+        Assert.Empty(report.PermanentlyDeleted);
+        Assert.Contains(report.SkippedItems, s => s.Reason == ShellTrasher.NonInteractiveSkipReason);
+        Assert.Equal(0u, trasher.LastFlags); // 셸 작업을 만들지도 않았다
+    }
+
+    /// <summary>사전 판정 뒤(셸 작업 직전)에 화면이 잠기거나 연결이 끊겨도 옮기지 않는다.</summary>
+    [Theory]
+    [InlineData(1)] // 셸 작업을 만들기 전
+    [InlineData(2)] // PerformOperations 바로 앞
+    public void SessionLostAfterThePreCheckStillSkips(int interactiveChecksBeforeLoss)
+    {
+        using var fp = new FakeProfile();
+        string file = fp.Write(fp.P(@"Downloads\a.bin"), new string('a', 2000));
+        int calls = 0;
+        // 1번째 호출 = CanRecycle(사전 판정). 그 뒤 interactiveChecksBeforeLoss번까지는 대화형, 그다음부터 비대화형.
+        var trasher = new ShellTrasher { IsInteractiveSession = () => ++calls <= interactiveChecksBeforeLoss };
+        var cleaner = new Cleaner(fp.Locations, trasher);
+        var scan = new LargeFileScanner(fp.Locations, minimumSize: 1000).Scan();
+        var report = cleaner.MoveToRecycleBin(scan.Files.Select(f => f.Id).ToHashSet(), scan);
+        Assert.True(File.Exists(file));
+        Assert.Equal(0, report.ProcessedCount);
+        Assert.Contains(report.SkippedItems, s => s.Reason == ShellTrasher.NonInteractiveSkipReason);
+    }
+
+    [Fact]
+    public void InteractiveSessionKeepsTheNukeWarningFlag()
+    {
+        const uint FOF_ALLOWUNDO = 0x40, FOF_WANTNUKEWARNING = 0x4000, FOFX_RECYCLEONDELETE = 0x80000;
+        Assert.Equal(FOF_ALLOWUNDO | FOF_WANTNUKEWARNING | FOFX_RECYCLEONDELETE, ShellTrasher.OperationFlags & (FOF_ALLOWUNDO | FOF_WANTNUKEWARNING | FOFX_RECYCLEONDELETE));
+        using var fp = new FakeProfile();
+        fp.Write(fp.P(@"Downloads\a.bin"), new string('a', 2000));
+        var trasher = new ShellTrasher { DryRun = true, IsInteractiveSession = () => true };
+        var scan = new LargeFileScanner(fp.Locations, minimumSize: 1000).Scan();
+        var report = new Cleaner(fp.Locations, trasher).MoveToRecycleBin(scan.Files.Select(f => f.Id).ToHashSet(), scan);
         Assert.Contains(report.SkippedItems, s => s.Reason.Contains("시험: 셸 작업을 부르지 않음"));
-        Assert.Equal(ShellTrasher.FlagsFor(interactive == true), trasher.LastFlags);
+        Assert.Equal(ShellTrasher.OperationFlags, trasher.LastFlags);
+    }
+
+    // ---- 기본값은 거부 ----
+
+    [Fact]
+    public void DefaultOutcomeIsNeverApproval()
+    {
+        Assert.NotEqual(ConfirmationOutcome.Approved, default(ConfirmationResult).Outcome);
+        Assert.Equal(ConfirmationOutcome.Unavailable, default(ConfirmationOutcome));
+        Assert.NotEqual(0, (int)ConfirmationOutcome.Approved);
+        Assert.Equal(ConfirmationOutcome.Approved, Enum.GetValues<ConfirmationOutcome>().Max());
+    }
+
+    // ---- 다른 프로그램이 "지우기"를 대신 누르기 ----
+
+    [Fact]
+    public void OnlyHardwareInputOnTheForegroundDialogCountsAsAClick()
+    {
+        foreach (int origin in new[] { TaskDialogConfirmer.IMO_UNAVAILABLE, TaskDialogConfirmer.IMO_HARDWARE, TaskDialogConfirmer.IMO_INJECTED, TaskDialogConfirmer.IMO_SYSTEM, 99 })
+            foreach (bool fg in new[] { false, true })
+                foreach (int device in new[] { 0, 1, 2, 4, 8 })
+                    Assert.Equal(origin == TaskDialogConfirmer.IMO_HARDWARE && fg,
+                        TaskDialogConfirmer.IsHumanClick(new(device, origin), fg));
+    }
+
+    private static (Thread Thread, Func<ConfirmationResult> Result, nint Hwnd) ShowRealDialog(TimeSpan timeout)
+    {
+        if (InteractiveSession.UnavailableReason() is { } why) Assert.Skip($"화면이 없는 세션: {why}");
+        if (!TaskDialogConfirmer.TaskDialogAvailable()) Assert.Skip("공용 컨트롤 v6 없음(시험 호스트에 매니페스트가 없음)");
+        var request = Sample() with { Timeout = timeout };
+        ConfirmationResult result = new(ConfirmationOutcome.Approved); // 덮어써지지 않으면 시험이 실패하도록
+        var t = new Thread(() => result = new TaskDialogConfirmer().Confirm(request));
+        t.Start();
+        nint hwnd = 0;
+        for (int i = 0; i < 100 && hwnd == 0; i++) { Thread.Sleep(50); hwnd = Native.FindWindow(null, ConfirmationRequest.WindowTitle); }
+        Assert.NotEqual(0, hwnd);
+        Thread.Sleep(1500); // "지우기" 1초 막기가 풀린 뒤
+        return (t, () => result, hwnd);
+    }
+
+    private static System.Windows.Automation.AutomationElement ConfirmButton(nint hwnd) =>
+        System.Windows.Automation.AutomationElement.FromHandle(hwnd).FindFirst(System.Windows.Automation.TreeScope.Descendants,
+            new System.Windows.Automation.PropertyCondition(System.Windows.Automation.AutomationElement.NameProperty, "지우기"))
+        ?? throw new Xunit.Sdk.XunitException("'지우기' 단추를 찾지 못함");
+
+    /// <summary>
+    /// 실제 확인 창에 다른 코드가 "지우기"를 누르려 한다: <c>TDM_CLICK_BUTTON</c>(보낸 메시지), UI Automation <c>Invoke</c>.
+    /// 둘 다 무시되고 창은 끝내 시간 초과(취소)로 닫혀야 한다. 화면이 있는 세션에서만 돈다(CI 러너 포함). 정리기와는 연결돼 있지 않다.
+    /// </summary>
+    [Fact]
+    public void SentMessagesAndAutomationCannotPressDelete()
+    {
+        var (t, result, hwnd) = ShowRealDialog(TimeSpan.FromSeconds(8));
+        TaskDialogConfirmer.LastClickSourceForTest = null;
+        Native.SendMessage(hwnd, TaskDialogConfirmer.TDM_CLICK_BUTTON, TaskDialogConfirmer.ConfirmButtonId, 0);
+        Assert.Equal(TaskDialogConfirmer.IMO_UNAVAILABLE, TaskDialogConfirmer.LastClickSourceForTest?.OriginId);
+        Assert.True(t.IsAlive, "TDM_CLICK_BUTTON으로 창이 닫히면 안 된다");
+
+        var confirm = ConfirmButton(hwnd);
+        TaskDialogConfirmer.LastClickSourceForTest = null;
+        if (confirm.TryGetCurrentPattern(System.Windows.Automation.InvokePattern.Pattern, out var p)) ((System.Windows.Automation.InvokePattern)p).Invoke();
+        Thread.Sleep(300);
+        Assert.True(t.IsAlive, "UIA Invoke로 창이 닫히면 안 된다");
+        if (TaskDialogConfirmer.LastClickSourceForTest is { } s) Assert.NotEqual(TaskDialogConfirmer.IMO_HARDWARE, s.OriginId);
+
+        t.Join(TimeSpan.FromSeconds(30));
+        Assert.Equal(ConfirmationOutcome.TimedOut, result().Outcome);
+    }
+
+    /// <summary>
+    /// 주입한 마우스 클릭(SendInput 경로)도 받지 않는다. 그리고 콜백이 입력 처리 중에 불려 출처가 보인다는 것(IMO_INJECTED)을 확인한다 —
+    /// 그래야 실제 마우스 클릭은 IMO_HARDWARE로 보여 받아들여진다. 사용자의 마우스를 움직이므로 CI에서만.
+    /// </summary>
+    [Fact]
+    public void InjectedMouseClickCannotPressDelete_CIOnly()
+    {
+        if (Environment.GetEnvironmentVariable("CI") != "true") Assert.Skip("마우스를 움직이므로 CI에서만");
+        var (t, result, hwnd) = ShowRealDialog(TimeSpan.FromSeconds(10));
+        var r = ConfirmButton(hwnd).Current.BoundingRectangle;
+        TaskDialogConfirmer.LastClickSourceForTest = null;
+        for (int i = 0; i < 2 && TaskDialogConfirmer.LastClickSourceForTest is null; i++)
+        {
+            Native.Click((int)(r.Left + r.Width / 2), (int)(r.Top + r.Height / 2));
+            Thread.Sleep(500);
+        }
+        var seen = TaskDialogConfirmer.LastClickSourceForTest;
+        Assert.True(t.IsAlive, $"주입한 마우스 클릭으로 창이 닫히면 안 된다(출처 {seen})");
+        Assert.True(seen is { OriginId: TaskDialogConfirmer.IMO_INJECTED },
+            $"주입 클릭의 출처가 IMO_INJECTED로 보여야 실제 클릭(IMO_HARDWARE)을 가려낼 수 있다. 본 값: {seen?.ToString() ?? "콜백이 불리지 않음"}, 단추 {r}");
+        t.Join(TimeSpan.FromSeconds(30));
+        Assert.Equal(ConfirmationOutcome.TimedOut, result().Outcome);
+    }
+
+    private static class Native
+    {
+        [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        public static extern nint FindWindow(string? cls, string title);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        public static extern nint SendMessage(nint h, uint msg, nint w, nint l);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        public static extern bool SetForegroundWindow(nint h);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        public static extern nint GetForegroundWindow();
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool SetCursorPos(int x, int y);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern void mouse_event(uint flags, int dx, int dy, int data, nint extra);
+
+        /// <summary>주입 마우스 클릭(왼쪽 단추)</summary>
+        public static void Click(int x, int y)
+        {
+            SetCursorPos(x, y);
+            mouse_event(0x2, 0, 0, 0, 0);
+            Thread.Sleep(50);
+            mouse_event(0x4, 0, 0, 0, 0);
+        }
     }
 }

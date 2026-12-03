@@ -129,8 +129,16 @@ public sealed class AiConnectView : UserControl
         var copy = Btn("복사", "");
         copy.Click += (_, _) =>
         {
-            CopyToClipboard(command);
-            _messages[AiClient.ClaudeCode] = "명령을 복사했어요. 터미널에 붙여 넣어 실행해 주세요.";
+            try
+            {
+                CopyToClipboard(command);
+                _messages[AiClient.ClaudeCode] = "명령을 복사했어요. 터미널에 붙여 넣어 실행해 주세요.";
+            }
+            catch (Exception e)
+            {
+                // 다른 프로그램이 클립보드를 쥐고 있으면(CLIPBRD_E_CANT_OPEN) 실패한다 — 명령은 화면에서 직접 고를 수 있다
+                _messages[AiClient.ClaudeCode] = $"클립보드에 복사하지 못했어요({e.GetType().Name}). 위 명령을 직접 복사해 주세요.";
+            }
             Refresh();
         };
         return V(

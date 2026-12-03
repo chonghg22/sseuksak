@@ -84,6 +84,7 @@ sweeply-mcp --check    # 확인 창을 띄울 수 있는지(공용 컨트롤 v6 
 sweeply-mcp --version
 ```
 
+- 입력: 한 줄에 메시지 하나. 중복 키 · 잘못된 JSON은 그 줄만 -32700으로 답하고 서버는 계속 돈다(요청 처리 중 예외도 그 요청만 -32603).
 - 도구 8개(`get_disk_status` · `scan_junk` · `find_large_files` · `list_apps` · `get_app_removal_plan` · `clean_junk` · `move_files_to_trash` · `uninstall_app`)는 맥과 같은 이름 · 인자 · 출력 모양 · 주석이다(`shared/contract/mcp.json`). 설명과 `instructions`는 `shared/contract/platforms/windows.json`. `scan_junk`의 `category`는 Windows 분류(`junk-categories.json`에서 `windows`가 붙은 것).
 - 읽기 도구는 `Sweeply.Core` 스캐너(`JunkScanner` · `LargeFileScanner` · `AppInventory`)를 쓴다. `find_large_files`의 `folder`는 프로필 안만(`~\Downloads` · `%USERPROFILE%\Videos` · `Downloads`).
 - 지우는 도구는 맥과 같다: 이 프로세스의 스캔 ID + 항목 ID만 받는다(경로 · 다른 스캔의 ID 거부) → 미리보기와 일회용 토큰(5분, 선택에 묶임) → **확인 창** → `Cleaner`(PathGuard). 취소 · 시간 초과 뒤 10초는 재요청 거부. 정크는 바로 삭제, 큰 파일은 휴지통.
@@ -93,16 +94,21 @@ sweeply-mcp --version
 ### AI 요청 확인 창
 
 - Windows 기본 대화 상자(`TaskDialogIndirect`, 공용 컨트롤 v6 — 매니페스트로 씀)를 `sweeply-mcp.exe`가 직접 띄운다. 문구는 화면 5b-mcp-confirm과 같다.
-- **기본 단추 · Enter · Esc · 닫기는 취소.** "지우기"는 창이 뜬 뒤 1초 동안 눌리지 않는다. 맨 위(`HWND_TOPMOST`)에 뜨고, 남은 시간을 매초 보여 주며 **40초**(약속 `confirmationTimeoutSeconds`) 뒤 스스로 취소한다. 창이 닫히지 않아도 55초 뒤에는 취소로 본다.
-- 승인은 대화 상자가 성공을 돌려주고 누른 단추가 "지우기"이며 시간 초과가 아닐 때뿐이다(`TaskDialogConfirmer.Interpret`). 오류 · 예외 · 모르는 단추는 모두 승인이 아니다. 실행 파일에는 다른 확인자가 없다(시험이 리플렉션 · 소스로 확인).
+- **기본 단추 · Enter · Esc · 닫기는 취소.** "지우기"는 창이 실제로 뜬 뒤 1초 동안 눌리지 않는다. 확인 창의 큰 파일 경로는 가운데 폴더만 줄이고 **파일 이름은 자르지 않는다**. 맨 위(`HWND_TOPMOST`)에 뜨고, 남은 시간을 매초 보여 주며 **40초**(약속 `confirmationTimeoutSeconds`) 뒤 스스로 취소한다. 창이 닫히지 않아도 55초 뒤에는 취소로 본다.
+- 승인은 대화 상자가 성공을 돌려주고 누른 단추가 "지우기"이며 시간 초과가 아닐 때뿐이다(`TaskDialogConfirmer.Interpret`). 오류 · 예외 · 모르는 단추는 모두 승인이 아니다. `ConfirmationOutcome`의 기본값(0)은 `Unavailable`(거부)이다. 실행 파일에는 다른 확인자가 없다(시험이 리플렉션 · 소스로 확인).
 - **비대화형 세션은 무조건 거부**(`Sweeply.Core/Safety/InteractiveSession.cs`): 세션 0(서비스), SSH(`SSH_CONNECTION` 등), 연결 안 된(끊긴 원격) 세션, 보이지 않는 창 스테이션, 입력 데스크톱을 못 엶(잠금 화면 · UAC 보안 데스크톱), 이 프로세스의 데스크톱이 입력 데스크톱이 아님. 판정에 실패해도 거부. 창을 띄우지 않고 `status: refused`를 돌려준다.
 
-### 비대화형 세션의 휴지통 영구 삭제 경고 정책
+### 비대화형 세션의 휴지통 정책
 
-셸 휴지통 이동(`ShellTrasher`)은 세션에 따라 플래그를 고른다.
-- 대화형 세션: `FOF_WANTNUKEWARNING`을 켠다(OS의 영구 삭제 경고를 덧붙이는 겹).
-- 비대화형 세션(위 판정, 판정 실패 포함): **끈다**. 볼 사람이 없는 곳에 경고 창이 떠서 작업이 멈추거나 다른 사람이 대신 누르는 일을 막는다.
-- 어느 쪽이든 "묻지 않고 영구 삭제"는 없다: ① 사전 판정(`CanRecycle` — 정책 · 용량), ② 셸이 영구 삭제하려 하면 `PreDeleteItem`이 그 항목을 취소, ③ 옮긴 뒤 객체 기준 판정과 보고. MCP에서는 비대화형 세션이면 확인 창 단계에서 거부되므로 `Cleaner`까지 가지 않는다.
+- **비대화형 세션(서비스 · SSH · 끊긴 원격 · 잠금 화면, 판정 실패 포함)에서는 휴지통으로 옮기지 않고 그 항목을 건너뛴다**(`ShellTrasher.NonInteractiveSkipReason`). 영구 삭제 경고를 볼 사람이 없고, 경고를 끄면 셸의 `PreDeleteItem` 플래그(`TSF_DELETE_RECYCLE_IF_POSSIBLE`)라는 확인되지 않은 동작에 기대게 되기 때문이다. 사전 판정(`CanRecycle`), 셸 작업을 만들기 전, `PerformOperations` 바로 앞 — 세 번 확인한다(승인 뒤 화면이 잠겨도 옮기지 않음).
+- 대화형 세션에서는 `FOF_WANTNUKEWARNING`을 켜고, ① 사전 판정, ② `PreDeleteItem` 취소, ③ 옮긴 뒤 객체 기준 판정이 그대로 겹으로 남는다.
+- MCP에서는 비대화형 세션이면 확인 창 단계에서 먼저 거부되므로 `Cleaner`까지 가지 않는다.
+
+### 다른 프로그램이 "지우기"를 대신 누르는 위험
+
+- 완화: "지우기"는 **실제 하드웨어 입력**(`GetCurrentInputMessageSource`가 `IMO_HARDWARE`)이고 **확인 창이 앞(foreground)에 있을 때만** 받는다. `TDM_CLICK_BUTTON` · `BM_CLICK` · UI Automation `Invoke`(보낸 메시지, 출처 없음)와 `SendInput`(주입 입력)은 무시하고 창 아래에 "다른 프로그램이 누른 것은 무시했어요"라고 보여 준다. 시험: 실제 창에 보낸 메시지 · UIA Invoke(화면이 있는 세션), 주입 마우스 클릭(CI).
+- 남는 위험: ① 같은 사용자 권한의 프로그램은 Sweeply를 거치지 않고 직접 파일을 지울 수 있다(확인 창은 셸이 없는 MCP 클라이언트를 막는 장치다). ② 드라이버 수준 입력 장치 흉내(가상 HID)나 원격 데스크톱 클라이언트의 입력은 하드웨어 입력으로 보인다. ③ 같은 무결성 수준끼리는 UIPI가 막아 주지 않는다(관리자 권한 없이 설치하므로 창을 더 높은 수준에 둘 수 없다). ④ 화상 키보드 · 일부 접근성 도구(주입 입력)로는 "지우기"를 누를 수 없다(취소는 된다).
+- 마우스로 누르면 창이 앞으로 오므로 사람이 쓰는 데는 차이가 없다.
 
 ## AI 연결
 
@@ -117,7 +123,9 @@ sweeply-mcp --version
 
 - 쓰기 전에 원본을 같은 폴더에 백업(`…json.sweeply-backup-날짜`, 덮어쓰지 않음). 다른 서버 항목 · 다른 설정 · 키 순서 · BOM · 줄바꿈은 그대로.
 - JSON이 깨졌으면(주석 · 끝 쉼표 · 맨 위가 객체가 아님 · `mcpServers`가 객체가 아님) 손대지 않는다. 여러 파일 중 하나라도 깨졌으면 아무것도 고치지 않는다.
-- 쓰기 직전 파일을 독점으로 열어 처음 읽은 내용과 같은지 확인한다(그사이 앱이 바꿨으면 쓰지 않음). 파일을 지우거나 옮기지 않는다.
+- **원자적으로 쓴다**(`AtomicConfigWrite`): 같은 폴더의 임시 파일(`*.sweeply-tmp-*`)에 다 쓰고 디스크까지 내린 뒤 `ReplaceFileW`로 한 번에 바꾼다(새 파일은 `MoveFileExW`, 덮어쓰지 않음). 바꾸기 직전 내용이 처음 읽은 것과 같은지 확인한다. 실패하면 원래 파일은 그대로이고 임시 파일은 치운다. 이 파일이 "지우기 · 옮기기는 Cleaner만" 규칙의 유일한 예외이고, 시험(`SafetyRulesTests`)이 쓰는 API(`ReplaceFile` · `MoveFileEx` · 자기 임시 파일만 `DeleteFile`)를 고정한다.
+- 중복 키가 있는 JSON도 "깨진 파일"로 보고 손대지 않는다. 어느 한 앱의 설정에서 오류가 나도 그 앱만 "설정을 읽을 수 없음"으로 보이고 페이지는 계속 돈다.
+- 다른 위치의 `sweeply` 항목을 바꿀 때는 `command` · `args`만 바꾸고 `env` 같은 다른 키는 둔다.
 
 ### AI 연결 페이지 붙이기(앱 본체)
 

@@ -52,7 +52,18 @@ public sealed class StdioTransport(McpServer server, TextReader input, Stream ou
         }
     }
 
+    /// <summary>한 줄 처리. 무엇이 잘못돼도 그 줄만 오류로 답하고 읽기를 계속한다.</summary>
     internal void Receive(string line)
+    {
+        try { ReceiveCore(line); }
+        catch (Exception e)
+        {
+            server.Log($"입력 처리 오류: {e.GetType().Name}");
+            Write(McpServer.Error(null, -32603, $"Internal error: {e.GetType().Name}"));
+        }
+    }
+
+    private void ReceiveCore(string line)
     {
         switch (server.Classify(line))
         {

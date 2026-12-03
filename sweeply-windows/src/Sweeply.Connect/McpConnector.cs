@@ -154,7 +154,23 @@ public sealed class McpConnector(ConnectPaths paths, string serverExePath, Func<
 
     public IReadOnlyList<ClientState> States() => [State(AiClient.ClaudeDesktop), State(AiClient.ClaudeCode), State(AiClient.Cursor)];
 
-    public ClientState State(AiClient client) => client switch
+    /// <summary>앱 하나의 상태. 무엇이 잘못돼도 그 앱만 "설정을 읽을 수 없음"으로 보이고 나머지는 그대로다.</summary>
+    public ClientState State(AiClient client)
+    {
+        try { return StateCore(client); }
+        catch (Exception e)
+        {
+            return new()
+            {
+                Client = client, Name = DisplayName(client), Status = ConnectionStatus.ConfigUnreadable,
+                Detail = "설정을 확인할 수 없어 손대지 않아요", Problem = $"설정을 확인하는 중 오류({e.GetType().Name})",
+            };
+        }
+    }
+
+    private static string DisplayName(AiClient c) => c switch { AiClient.ClaudeDesktop => "Claude Desktop", AiClient.ClaudeCode => "Claude Code", _ => "Cursor" };
+
+    private ClientState StateCore(AiClient client) => client switch
     {
         AiClient.ClaudeDesktop => FileClientState(client, "Claude Desktop", ClaudeDesktopInstalled, ClaudeDesktopConfigFiles(), "Claude를 찾지 못했어요"),
         AiClient.Cursor => FileClientState(client, "Cursor", CursorInstalled, [CursorConfig], "이 PC에서 Cursor를 찾지 못했어요"),
@@ -219,9 +235,18 @@ public sealed class McpConnector(ConnectPaths paths, string serverExePath, Func<
 
     // ---- 등록 · 해제(설정 파일 방식만) ----
 
-    public ConnectResult Connect(AiClient client) => Apply(client, register: true);
+    public ConnectResult Connect(AiClient client) => SafeApply(client, register: true);
 
-    public ConnectResult Disconnect(AiClient client) => Apply(client, register: false);
+    public ConnectResult Disconnect(AiClient client) => SafeApply(client, register: false);
+
+    private ConnectResult SafeApply(AiClient client, bool register)
+    {
+        try { return Apply(client, register); }
+        catch (Exception e)
+        {
+            return new(false, $"{DisplayName(client)}: 설정을 바꾸지 못했어요({e.GetType().Name}).", [], []);
+        }
+    }
 
     private ConnectResult Apply(AiClient client, bool register)
     {

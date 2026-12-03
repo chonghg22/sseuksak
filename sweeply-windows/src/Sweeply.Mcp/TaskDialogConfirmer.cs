@@ -81,6 +81,10 @@ public sealed partial class TaskDialogConfirmer : IConfirmer
         public bool ConfirmEnabled;
         public nint Hwnd;
         public readonly long StartedTicks = Environment.TickCount64;
+        /// <summary>창이 실제로 뜬 시각(TDN_CREATED). "지우기" 1초 막기는 이때부터 잰다.</summary>
+        public long CreatedTicks;
+        /// <summary>사람의 입력이 아니라서 무시한 "지우기" 누름 수(다른 프로그램이 누르려 한 흔적)</summary>
+        public int IgnoredSyntheticClicks;
     }
 
     private static ConfirmationResult ShowOnOwnThread(ConfirmationRequest request)
@@ -173,6 +177,7 @@ public sealed partial class TaskDialogConfirmer : IConfirmer
             {
                 case TDN_CREATED:
                     state.Hwnd = hwnd;
+                    state.CreatedTicks = Environment.TickCount64;
                     // 맨 위에, 그리고 처음 1초는 실행 단추를 막는다
                     SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
                     SetForegroundWindow(hwnd);
@@ -182,7 +187,8 @@ public sealed partial class TaskDialogConfirmer : IConfirmer
                 case TDN_TIMER:
                 {
                     var elapsed = TimeSpan.FromMilliseconds(Environment.TickCount64 - state.StartedTicks);
-                    if (!state.ConfirmEnabled && elapsed >= ConfirmEnableDelay)
+                    if (!state.ConfirmEnabled && state.CreatedTicks != 0
+                        && TimeSpan.FromMilliseconds(Environment.TickCount64 - state.CreatedTicks) >= ConfirmEnableDelay)
                     {
                         SendMessage(hwnd, TDM_ENABLE_BUTTON, ConfirmButtonId, 1);
                         state.ConfirmEnabled = true;
@@ -210,6 +216,22 @@ public sealed partial class TaskDialogConfirmer : IConfirmer
                 case TDN_BUTTON_CLICKED:
                     // 시간이 다 된 뒤의 실행 단추, 막혀 있는 동안의 실행 단추는 닫지 않는다(S_FALSE)
                     if ((int)wParam == ConfirmButtonId && (state.TimedOut || !state.ConfirmEnabled)) return S_FALSE;
+                    // 같은 사용자의 다른 프로그램이 대신 누르는 것을 줄인다: 실제 키보드 · 마우스(하드웨어) 입력이고 이 창이 앞에 있을 때만 받는다.
+                    // TDM_CLICK_BUTTON · BM_CLICK · UI Automation Invoke(보낸 메시지) · SendInput(주입 입력)은 무시한다.
+                    if ((int)wParam == ConfirmButtonId)
+                    {
+                        var source = CurrentInputSource();
+                        LastClickSourceForTest = source;
+                        if (!IsHumanClick(source, GetForegroundWindow() == hwnd))
+                        {
+                            state.IgnoredSyntheticClicks++;
+                            nint text = Marshal.StringToHGlobalUni("다른 프로그램이 누른 것은 무시했어요. 직접 요청한 일이면 마우스나 키보드로 직접 눌러 주세요.");
+                            try { SendMessage(hwnd, TDM_SET_ELEMENT_TEXT, TDE_FOOTER, text); }
+                            finally { Marshal.FreeHGlobal(text); }
+                            state.LastShownSeconds = -1;
+                            return S_FALSE;
+                        }
+                    }
                     break;
                 case TDN_DESTROYED:
                     state.Hwnd = 0;
@@ -222,6 +244,38 @@ public sealed partial class TaskDialogConfirmer : IConfirmer
         }
         return S_OK;
     }
+
+    // ---- 입력 출처 ----
+
+    internal readonly record struct InputSource(int DeviceType, int OriginId);
+
+    internal const int IMO_UNAVAILABLE = 0, IMO_HARDWARE = 1, IMO_INJECTED = 2, IMO_SYSTEM = 4;
+
+    /// <summary>시험용: 마지막 "지우기" 누름의 입력 출처</summary>
+    internal static InputSource? LastClickSourceForTest;
+
+    /// <summary>
+    /// 사람이 누른 것으로 받는 조건: 지금 처리 중인 입력 메시지가 하드웨어(실제 키보드 · 마우스 · 터치 · 펜)에서 왔고, 이 창이 앞(foreground)에 있다.
+    /// 보낸 메시지(<c>TDM_CLICK_BUTTON</c> · <c>BM_CLICK</c> · UIA Invoke)는 출처가 없음(IMO_UNAVAILABLE), <c>SendInput</c>은 주입(IMO_INJECTED)이라 받지 않는다.
+    /// </summary>
+    internal static bool IsHumanClick(InputSource source, bool dialogIsForeground) =>
+        source.OriginId == IMO_HARDWARE && dialogIsForeground;
+
+    private static InputSource CurrentInputSource()
+    {
+        try { return GetCurrentInputMessageSource(out var s) ? new(s.deviceType, s.originId) : new(0, IMO_UNAVAILABLE); }
+        catch (Exception) { return new(0, IMO_UNAVAILABLE); }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct INPUT_MESSAGE_SOURCE { public int deviceType; public int originId; }
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetCurrentInputMessageSource(out INPUT_MESSAGE_SOURCE source);
+
+    [LibraryImport("user32.dll")]
+    private static partial nint GetForegroundWindow();
 
     // ---- Win32 ----
 

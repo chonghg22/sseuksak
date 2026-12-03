@@ -41,6 +41,9 @@ public sealed class McpServer
 
     public McpServer(McpEnvironment environment) => Tools = new ToolKit(environment);
 
+    /// <summary>JSON-RPC 입력 파싱: 중복 키 금지, 깊이 제한.</summary>
+    internal static readonly JsonDocumentOptions StrictJson = new() { AllowDuplicateProperties = false, MaxDepth = 64 };
+
     public abstract record Incoming;
     public sealed record Request(JsonNode Id, string Method, JsonNode? Params) : Incoming;
     public sealed record Notification(string Method, JsonNode? Params) : Incoming;
@@ -58,8 +61,12 @@ public sealed class McpServer
     public Incoming Classify(string line)
     {
         JsonNode? message;
-        try { message = JsonNode.Parse(line); }
-        catch (JsonException) { return new Invalid(Error(null, ErrorCode.ParseError, "Parse error: not valid JSON")); }
+        // 중복 키는 파싱 단계에서 거부한다(받아들이면 나중에 속성을 읽을 때 ArgumentException이 난다)
+        try { message = JsonNode.Parse(line, documentOptions: StrictJson); }
+        catch (Exception e) when (e is JsonException or ArgumentException or InvalidOperationException)
+        {
+            return new Invalid(Error(null, ErrorCode.ParseError, "Parse error: not valid JSON (duplicate keys are not allowed)"));
+        }
         if (message is JsonArray) return new Invalid(Error(null, ErrorCode.InvalidRequest, "Invalid Request: JSON-RPC batches are not supported"));
         if (message is not JsonObject obj) return new Invalid(Error(null, ErrorCode.InvalidRequest, "Invalid Request: expected a JSON object"));
         obj.TryGetPropertyValue("id", out var id);
@@ -88,7 +95,18 @@ public sealed class McpServer
             Log($"모르는 알림(무시): {method}");
     }
 
+    /// <summary>요청 하나를 처리한다. 무엇이 잘못돼도 그 요청만 오류(-32603)로 답하고 서버는 계속 돈다.</summary>
     public JsonObject HandleRequest(JsonNode id, string method, JsonNode? parameters, Func<bool>? isCancelled = null)
+    {
+        try { return HandleRequestCore(id, method, parameters, isCancelled); }
+        catch (Exception e)
+        {
+            Log($"요청 처리 오류({method}): {e.GetType().Name}");
+            return Error(id, -32603, $"Internal error: {e.GetType().Name}");
+        }
+    }
+
+    private JsonObject HandleRequestCore(JsonNode id, string method, JsonNode? parameters, Func<bool>? isCancelled)
     {
         if (parameters is not null && parameters is not JsonObject && parameters.GetValueKind() != JsonValueKind.Null)
             return Error(id, ErrorCode.InvalidParams, "Invalid params: params must be an object");

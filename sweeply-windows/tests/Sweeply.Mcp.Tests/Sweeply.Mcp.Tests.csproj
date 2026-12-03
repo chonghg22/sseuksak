@@ -6,6 +6,8 @@
     <IsTestProject>true</IsTestProject>
     <UseWPF>true</UseWPF>
     <RootNamespace>Sweeply.Mcp.Tests</RootNamespace>
+    <!-- 실제 확인 창 시험이 공용 컨트롤 v6(TaskDialogIndirect)를 쓰도록 sweeply-mcp와 같은 매니페스트 -->
+    <ApplicationManifest>../../src/Sweeply.Mcp/app.manifest</ApplicationManifest>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />

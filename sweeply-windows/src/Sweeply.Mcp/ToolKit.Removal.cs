@@ -39,7 +39,7 @@ internal sealed partial class ToolKit
             (scan, coreIds) => coreIds.Select(id =>
             {
                 var f = scan.Large!.File(id) ?? throw new ToolFailure("File disappeared from the scan.");
-                return new Entry(scan.ServerIds[id], id, f.Name, ConfirmationRequest.CleanLine(f.Id), f.Id, f.Size, "trash", null);
+                return new Entry(scan.ServerIds[id], id, f.Name, ConfirmationRequest.PathLine(f.Id), f.Id, f.Size, "trash", null);
             }).ToList(),
             (scan, coreIds) => Env.Cleaner.MoveToRecycleBin(coreIds.ToHashSet(StringComparer.Ordinal), scan.Large!, context.IsCancelled));
     }

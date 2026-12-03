@@ -72,6 +72,29 @@ public sealed record ConfirmationRequest
         return cleaned.Length > max ? cleaned[..(max - 1)] + "…" : cleaned;
     }
 
+    /// <summary>
+    /// 확인 창에 넣을 파일 경로: <b>파일 이름은 절대 자르지 않는다</b>(무엇을 옮기는지 알아볼 수 있게). 길면 가운데 폴더를 <c>…</c>로 줄이고
+    /// 맨 앞(드라이브 · <c>%USERPROFILE%</c>)과 파일 이름에 가까운 폴더를 남긴다. 제어 · 방향 문자는 지운다.
+    /// </summary>
+    public static string PathLine(string raw, int max = 80)
+    {
+        string cleaned = new string(raw.Select(c => char.IsControl(c) ? ' ' : c).Where(c => !IsInvisibleFormat(c)).ToArray()).Trim();
+        if (cleaned.Length <= max) return cleaned;
+        var parts = cleaned.Split('\\');
+        if (parts.Length <= 2) return cleaned; // 이름만 길다 — 그대로(자르지 않는다)
+        string head = parts[0], name = parts[^1];
+        var tail = new List<string> { name };
+        int length = head.Length + 2 + name.Length; // "head\…\" + name
+        for (int i = parts.Length - 2; i >= 1; i--)
+        {
+            if (length + parts[i].Length + 1 > max) break;
+            tail.Insert(0, parts[i]);
+            length += parts[i].Length + 1;
+        }
+        bool skipped = tail.Count < parts.Length - 1;
+        return skipped ? $"{head}\\…\\{string.Join('\\', tail)}" : cleaned;
+    }
+
     /// <summary>글자 방향을 바꾸거나 보이지 않는 서식 문자(RLO · LRO · 격리 · ZWJ 등) — 확인 창의 글을 속이는 데 쓰일 수 있다</summary>
     private static bool IsInvisibleFormat(char c)
     {
@@ -82,13 +105,17 @@ public sealed record ConfirmationRequest
 }
 
 /// <summary>확인 결과. 지우는 것은 <see cref="Approved"/>일 때뿐이다.</summary>
+/// <remarks>
+/// 기본값(0)은 <see cref="Unavailable"/>(거부)다. <c>default(ConfirmationResult)</c> · 초기화하지 않은 값이 승인이 되지 않게
+/// <see cref="Approved"/>는 0이 아닌 값으로 맨 뒤에 둔다(시험이 고정한다).
+/// </remarks>
 public enum ConfirmationOutcome
 {
-    Approved,
-    Cancelled,
-    TimedOut,
-    /// <summary>확인 창을 띄울 수 없다(비대화형 세션 등) — 무조건 거부</summary>
-    Unavailable,
+    /// <summary>확인 창을 띄울 수 없다(비대화형 세션 등) — 무조건 거부. 기본값.</summary>
+    Unavailable = 0,
+    Cancelled = 1,
+    TimedOut = 2,
+    Approved = 3,
 }
 
 public readonly record struct ConfirmationResult(ConfirmationOutcome Outcome, string? Reason = null)
