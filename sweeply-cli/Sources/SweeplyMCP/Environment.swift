@@ -54,7 +54,7 @@ public enum ServerInfo {
     public static let name = AppIdentity.mcpServerName
     public static let title = AppIdentity.displayName
     /// 앱 번들에 넣을 때 VERSION 파일과 맞춘다.
-    public static let version = "0.2.0"
+    public static let version = "0.4.0"
 }
 
 /// 같은 사용자의 프로세스 실행 파일 경로로 실행 중인 앱을 찾는다(AppKit 없이).
