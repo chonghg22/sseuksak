@@ -127,7 +127,8 @@ final class ToolKit: @unchecked Sendable {
                 ("name", .string(item.name)),
                 ("path", .string(item.displayPath)),
                 ("size_bytes", item.simulator != nil && item.simulator?.sizeBytes == nil ? .null : .int(item.size)),
-                ("size", .string(item.simulator != nil && item.simulator?.sizeBytes == nil ? "정보 없음" : formatBytesShort(item.size))),
+                ("size", .string(item.simulator != nil && item.simulator?.sizeBytes == nil ? "정보 없음"
+                                 : item.sizeIsUpperBound ? "최대 \(formatBytesShort(item.size))" : formatBytesShort(item.size))),
                 ("file_count", .int(Int64(item.fileCount))),
                 ("grade", .string(ToolKit.grade(item.safety))),
                 ("selected_by_default", .bool(item.isRemovable && item.isSelectedByDefault)),
@@ -142,6 +143,8 @@ final class ToolKit: @unchecked Sendable {
                     ("build", text(info.build)), ("last_used_at", text(info.lastUsedAt)),
                     ("deletable", info.deletable.map { .bool($0) } ?? .null),
                     ("in_use", .bool(info.isInUse)), ("protection_reason", text(info.protectionReason)),
+                    // simctl이 알려 준 크기는 최대치다. 실제 확보량은 clean_junk 결과의 simulator_measured_freed_bytes로 안다.
+                    ("size_is_upper_bound", .bool(item.sizeIsUpperBound)),
                     ("removed_with", .string(info.unavailableDevices == nil ? "xcrun simctl runtime delete" : "xcrun simctl delete unavailable")),
                 ]
                 if let devices = info.unavailableDevices {

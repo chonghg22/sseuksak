@@ -19,7 +19,8 @@ final class FakeHome {
     var running: Set<String> = []
     private(set) var server: MCPServer!
 
-    init(confirm outcome: ConfirmationOutcome = .approved, running: Set<String> = [], simctl: (any Simctl)? = nil) throws {
+    init(confirm outcome: ConfirmationOutcome = .approved, running: Set<String> = [], simctl: (any Simctl)? = nil,
+         freeSpace: (@Sendable () -> Int64?)? = nil) throws {
         let tmp = FileManager.default.temporaryDirectory
             .appendingPathComponent("sweeply-tests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
@@ -34,7 +35,8 @@ final class FakeHome {
         try build()
 
         let locations = UserLocations(home: home, applicationFolders: [home.appendingPathComponent("Applications", isDirectory: true)])
-        let cleaner = Cleaner(locations: locations, trasher: FolderTrasher(folder: trash), simctl: simctl)
+        var cleaner = Cleaner(locations: locations, trasher: FolderTrasher(folder: trash), simctl: simctl)
+        cleaner.freeSpace = freeSpace
         let runningBox = RunningBox(running)
         runningBoxRef = runningBox
         let clock = self.clock

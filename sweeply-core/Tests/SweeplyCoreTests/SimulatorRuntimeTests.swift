@@ -22,18 +22,26 @@ final class FakeSimctl: Simctl, @unchecked Sendable {
     var failDelete = false
     /// 런타임을 지우면 그 런타임의 기기가 "지원 끝남"이 되는 것을 흉내 낸다
     var runtimeDeleteMakesDeviceUnavailable = false
+    /// Xcode가 뒤에서 지우는 것처럼, 지운 런타임이 목록에서 사라지기까지 `.runtimes`를 읽는 횟수
+    var runtimeVanishesAfterReads: Int?
+    private var pendingRemoval: [String: Int] = [:]
     var commands: [SimctlCommand] = []
     func run(_ command: SimctlCommand) throws -> Data {
         commands.append(command)
         if command == failRead { throw SimulatorError("Xcode 없음") }
         let value: Any
         switch command {
-        case .runtimes: value = runtimeRows
+        case .runtimes:
+            for (id, left) in pendingRemoval {
+                if left <= 1 { runtimeRows.removeValue(forKey: id); pendingRemoval.removeValue(forKey: id) } else { pendingRemoval[id] = left - 1 }
+            }
+            value = runtimeRows
         case .matches: value = matchRows
         case .sdks: value = [["platform": "iphonesimulator", "sdkVersion": "18.2"], ["platform": "watchsimulator", "productVersion": "11.2"]]
         case .devices: value = ["devices": ["com.apple.CoreSimulator.SimRuntime.iOS-16-0": deviceRows]]
         case .deleteRuntime, .deleteUnavailable:
             if failDelete { throw SimulatorError("runtime is busy") }
+            if case .deleteRuntime(let id) = command, let reads = runtimeVanishesAfterReads { pendingRemoval[id] = reads }
             if case .deleteRuntime = command, runtimeDeleteMakesDeviceUnavailable {
                 deviceRows.append(["udid": "55555555-5555-5555-5555-555555555555", "name": "iPhone 15 (17.5)", "isAvailable": false])
             }
@@ -110,7 +118,132 @@ struct SimulatorRuntimeTests {
         #expect(report.processedCount == 1)
         #expect(report.skippedCount == 3)
         #expect(report.freedBytes == 0) // image size is not measured freed space
-        #expect(!report.notes.isEmpty)
+        #expect(report.simulatorCount == 1)
+        #expect(report.simulatorReportedBytes == 8_000_000_000)
+        #expect(report.simulatorMeasuredBytes == nil) // 시험(가짜 홈)에서는 디스크 여유를 재지 않는다
+        #expect(report.notes == [Cleaner.simulatorNote(report)])
+        #expect(report.notes[0].contains("잴 수 없었어요"))
+        #expect(report.notes[0].contains("최대 8 GB"))
+    }
+
+    @Test func measuredFreeSpaceIsTheFreedAmountNotTheReportedSize() throws {
+        let fake = FakeSimctl()
+        fake.runtimeVanishesAfterReads = 1
+        let result = try scan(fake)
+        let temp = try TempDir()
+        var cleaner = Cleaner(locations: UserLocations(home: temp.url), simctl: fake)
+        let readings = FreeSpaceReadings([100_000_000_000, 103_700_000_000])
+        cleaner.freeSpace = { readings.next() }
+        let report = cleaner.clean(itemIDs: [SimulatorInventory.unavailableItemID, "simulatorRuntimes:\(FakeSimctl.old)"], in: result)
+        #expect(fake.deletes == [.deleteUnavailable, .deleteRuntime(FakeSimctl.old)])
+        #expect(readings.count == 2) // 처음 simctl을 부르기 직전과 모두 끝난 뒤, 두 번만 잰다
+        #expect(report.simulatorCount == 2)
+        #expect(report.simulatorReportedBytes == 8_000_000_000) // 최대치(기기 묶음은 용량 정보 없음)
+        #expect(report.simulatorMeasuredBytes == 3_700_000_000)
+        #expect(report.freedBytes == 3_700_000_000) // 결과 링의 합계와 분류 목록이 같은 값을 쓴다
+        #expect(report.notes.count == 1)
+        #expect(report.notes[0].contains("3.7 GB 늘었어요"))
+        #expect(report.notes[0].contains("최대 8 GB"))
+    }
+
+    @Test func waitsForXcodeToFinishDeletingBeforeMeasuring() throws {
+        let fake = FakeSimctl()
+        fake.runtimeVanishesAfterReads = 3 // simctl은 바로 돌아오고 런타임은 잠시 "Deleting"으로 남는다
+        let result = try scan(fake)
+        let temp = try TempDir()
+        var cleaner = Cleaner(locations: UserLocations(home: temp.url), simctl: fake)
+        cleaner.runtimeSettlePollInterval = 0.01
+        let readings = FreeSpaceReadings([10_000_000_000, 11_040_000_000])
+        cleaner.freeSpace = { readings.next() }
+        let report = cleaner.clean(itemIDs: ["simulatorRuntimes:\(FakeSimctl.old)"], in: result)
+        #expect(fake.runtimeRows[FakeSimctl.old] == nil) // 사라진 뒤에 쟀다
+        #expect(!report.simulatorStillDeleting)
+        #expect(report.simulatorMeasuredBytes == 1_040_000_000)
+        #expect(!report.notes[0].contains("아직 지우는 중"))
+    }
+
+    @Test func stillDeletingAfterTimeoutIsSaidHonestly() throws {
+        let fake = FakeSimctl() // 지운 런타임이 목록에서 사라지지 않는다
+        let result = try scan(fake)
+        let temp = try TempDir()
+        var cleaner = Cleaner(locations: UserLocations(home: temp.url), simctl: fake)
+        cleaner.runtimeSettleTimeout = 0.05
+        cleaner.runtimeSettlePollInterval = 0.01
+        let readings = FreeSpaceReadings([10_000_000_000, 10_100_000_000])
+        cleaner.freeSpace = { readings.next() }
+        let report = cleaner.clean(itemIDs: ["simulatorRuntimes:\(FakeSimctl.old)"], in: result)
+        #expect(report.simulatorStillDeleting)
+        #expect(report.simulatorMeasuredBytes == 100_000_000)
+        #expect(report.notes[0].contains("아직 지우는 중"))
+    }
+
+    @Test func freeSpaceThatShrinksCountsAsZero() throws {
+        let fake = FakeSimctl()
+        fake.runtimeVanishesAfterReads = 1
+        let result = try scan(fake)
+        let temp = try TempDir()
+        var cleaner = Cleaner(locations: UserLocations(home: temp.url), simctl: fake)
+        let readings = FreeSpaceReadings([5_000_000_000, 4_000_000_000])
+        cleaner.freeSpace = { readings.next() }
+        let report = cleaner.clean(itemIDs: ["simulatorRuntimes:\(FakeSimctl.old)"], in: result)
+        #expect(report.simulatorMeasuredBytes == 0)
+        #expect(report.freedBytes == 0)
+    }
+
+    @Test func unreadableFreeSpaceAfterwardsIsNotMeasured() throws {
+        let fake = FakeSimctl()
+        fake.runtimeVanishesAfterReads = 1
+        let result = try scan(fake)
+        let temp = try TempDir()
+        var cleaner = Cleaner(locations: UserLocations(home: temp.url), simctl: fake)
+        let readings = FreeSpaceReadings([5_000_000_000, nil])
+        cleaner.freeSpace = { readings.next() }
+        let report = cleaner.clean(itemIDs: ["simulatorRuntimes:\(FakeSimctl.old)"], in: result)
+        #expect(report.simulatorMeasuredBytes == nil)
+        #expect(report.freedBytes == 0)
+        #expect(report.notes[0].contains("잴 수 없었어요"))
+    }
+
+    @Test func failedSimctlDeleteAddsNoSimulatorResult() throws {
+        let fake = FakeSimctl()
+        let result = try scan(fake)
+        fake.failDelete = true
+        let temp = try TempDir()
+        var cleaner = Cleaner(locations: UserLocations(home: temp.url), simctl: fake)
+        let readings = FreeSpaceReadings([1, 9_000_000_000])
+        cleaner.freeSpace = { readings.next() }
+        let report = cleaner.clean(itemIDs: ["simulatorRuntimes:\(FakeSimctl.old)"], in: result)
+        #expect(report.simulatorCount == 0)
+        #expect(report.simulatorMeasuredBytes == nil)
+        #expect(report.freedBytes == 0)
+        #expect(report.notes.isEmpty)
+    }
+
+    @Test func runtimeSizesAreMarkedAsUpperBounds() throws {
+        let result = try scan(FakeSimctl())
+        let old = try #require(result.items.first { $0.simulator?.identifier == FakeSimctl.old })
+        #expect(old.sizeIsUpperBound)
+        #expect(old.note?.contains("실제로는 덜 비워질 수 있음") == true)
+        let watch = try #require(result.items.first { $0.simulator?.identifier == FakeSimctl.watch })
+        #expect(!watch.sizeIsUpperBound) // 용량을 모르면 최대치도 아니다
+        let devices = try #require(result.item(id: SimulatorInventory.unavailableItemID))
+        #expect(!devices.sizeIsUpperBound)
+    }
+
+    @Test func reportMergeKeepsSimulatorFields() {
+        var a = CleanReport()
+        a.simulatorCount = 1
+        a.simulatorReportedBytes = 10
+        var b = CleanReport()
+        b.simulatorCount = 2
+        b.simulatorReportedBytes = 5
+        b.simulatorMeasuredBytes = 3
+        a.merge(b)
+        #expect(a.simulatorCount == 3)
+        #expect(a.simulatorReportedBytes == 15)
+        #expect(a.simulatorMeasuredBytes == 3)
+        a.merge(CleanReport())
+        #expect(a.simulatorMeasuredBytes == 3)
     }
 
     @Test func protectedAndMissingDeletabilityNeverRunDelete() throws {
@@ -243,5 +376,18 @@ struct SimulatorRuntimeTests {
         #expect(group.fileCount == 8)
         #expect(group.note?.contains("외 3개") == true)
         #expect(group.simulator?.unavailableDevices?.count == 8)
+    }
+}
+
+/// 디스크 여유 공간을 차례로 돌려준다(시험용)
+final class FreeSpaceReadings: @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [Int64?]
+    private(set) var count = 0
+    init(_ values: [Int64?]) { self.values = values }
+    func next() -> Int64? {
+        lock.lock(); defer { lock.unlock() }
+        count += 1
+        return values.isEmpty ? nil : values.removeFirst()
     }
 }

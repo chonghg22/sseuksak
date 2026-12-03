@@ -31,7 +31,7 @@ public enum JunkCategory: String, Codable, CaseIterable, Sendable, Identifiable 
         case .userCaches: return "앱이 쓰다 남긴 임시 데이터입니다. 앱이 필요할 때 다시 만듭니다. 실행 중인 앱은 끈 뒤 정리하면 좋습니다."
         case .browserCaches: return "웹 페이지 캐시만 지웁니다. 방문 기록 · 쿠키 · 로그인 정보는 그대로입니다."
         case .developerCaches: return "패키지 관리자와 빌드 도구의 캐시입니다. 일부는 다시 내려받아야 합니다."
-        case .simulatorRuntimes: return "지우면 다시 받는 데 오래 걸림. 버전별로 직접 고르세요."
+        case .simulatorRuntimes: return "지우면 다시 받는 데 오래 걸림. 용량은 simctl이 알려 준 최대치라 실제로는 덜 비워질 수 있음. 버전별로 직접 고르세요."
         case .appUpdates: return "설치가 끝난 업데이트 내려받기 파일입니다. 진행 중인 업데이트가 있으면 다시 내려받습니다."
         case .logs: return "앱과 시스템 도구가 남긴 기록 파일입니다."
         case .trash: return "휴지통에 버린 파일입니다. 비우면 되돌릴 수 없습니다."
@@ -90,6 +90,8 @@ public struct JunkItem: Codable, Identifiable, Sendable, Hashable {
     public var simulator: SimulatorItem? = nil
 
     public var isSelectedByDefault: Bool { safety == .safe && category != .simulatorRuntimes }
+    /// 크기가 simctl이 알려 준 런타임 크기라 최대치일 뿐이다(실제로는 덜 비워질 수 있다).
+    public var sizeIsUpperBound: Bool { category == .simulatorRuntimes && simulator?.sizeBytes != nil }
     public var isRemovable: Bool {
         if category == .simulatorRuntimes { return targets.isEmpty && simulator?.canDelete == true }
         return simulator == nil && safety != .infoOnly && !targets.isEmpty
@@ -144,6 +146,16 @@ public struct CleanReport: Codable, Sendable, Equatable {
     public var skipped: [Skipped] = []
     /// 덧붙여 한 일(예: Launchpad 아이콘도 지움)
     public var notes: [String] = []
+    /// `xcrun simctl`로 정리한 항목 수(런타임 · 지원 끝난 기기 묶음)
+    public var simulatorCount: Int = 0
+    /// simctl이 알려 준 런타임 크기의 합. 최대치일 뿐 실제 확보량이 아니다
+    /// (Apple 원본 자산이 /System/Library/AssetsV2에 남으면 덜 비워진다).
+    public var simulatorReportedBytes: Int64 = 0
+    /// simctl 정리 전후에 잰 디스크 여유 공간 증가량(0 이상). 잴 수 없었으면 nil.
+    /// 이 값은 `freedBytes`에도 들어 있다(결과 화면의 합계와 분류 목록이 맞게).
+    public var simulatorMeasuredBytes: Int64?
+    /// 잴 때 지운 런타임이 아직 simctl 목록에 남아 있었다(Xcode가 뒤에서 지우는 중 → 덜 잰 값)
+    public var simulatorStillDeleting = false
 
     public var skippedCount: Int { skipped.count }
 
@@ -155,5 +167,11 @@ public struct CleanReport: Codable, Sendable, Equatable {
         trashedBytes += other.trashedBytes
         skipped += other.skipped
         notes += other.notes
+        simulatorCount += other.simulatorCount
+        simulatorReportedBytes += other.simulatorReportedBytes
+        simulatorStillDeleting = simulatorStillDeleting || other.simulatorStillDeleting
+        if let measured = other.simulatorMeasuredBytes {
+            simulatorMeasuredBytes = (simulatorMeasuredBytes ?? 0) + measured
+        }
     }
 }

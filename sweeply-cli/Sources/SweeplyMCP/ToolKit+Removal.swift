@@ -14,7 +14,12 @@ extension ToolKit {
         var size: Int64
         var grade: String
         var note: String?
+        /// 크기가 simctl이 알려 준 런타임 크기(최대치)다
+        var sizeIsUpperBound = false
     }
+
+    static let upperBoundWarningKO = "시뮬레이터 런타임 용량은 simctl이 알려 준 최대치예요. 실제로는 덜 비워질 수 있어요."
+    static let upperBoundWarningEN = "Simulator runtime sizes are upper bounds reported by simctl. The space actually freed can be much smaller (Apple's source files may stay in /System/Library/AssetsV2); the result reports the free-space change measured before and after."
 
     struct RemovalSpec {
         var tool: String
@@ -51,10 +56,10 @@ extension ToolKit {
             return try coreIDs.map { coreID in
                 guard let item = result.item(id: coreID) else { throw ToolFailure("Item disappeared from the scan.") }
                 return Entry(serverID: scan.serverIDs[coreID] ?? coreID, coreID: coreID,
-                             line: "\(item.category.title) · \(item.name) — \(item.simulator != nil && item.simulator?.sizeBytes == nil ? "용량 정보 없음" : formatBytesShort(item.size))",
+                             line: "\(item.category.title) · \(item.name) — \(item.simulator != nil && item.simulator?.sizeBytes == nil ? "용량 정보 없음" : item.sizeIsUpperBound ? "최대 \(formatBytesShort(item.size))" : formatBytesShort(item.size))",
                              name: item.name, path: item.displayPath, size: item.size,
                              grade: item.isRemovable ? ToolKit.grade(item.safety) : "info_only",
-                             note: item.note ?? item.category.summary)
+                             note: item.note ?? item.category.summary, sizeIsUpperBound: item.sizeIsUpperBound)
             }
         }, check: { _ in nil }, execute: { scan, coreIDs in
             guard case .junk(let result) = scan.payload else { return CleanReport() }
@@ -165,7 +170,9 @@ extension ToolKit {
         if let reason = check(scan) { throw ToolFailure("Rejected, nothing was removed. " + reason) }
 
         let total = entries.reduce(Int64(0)) { $0 + $1.size }
+        let upperBound = entries.contains(where: \.sizeIsUpperBound)
         var warnings = spec.fixedWarnings
+        if upperBound { warnings.append(ToolKit.upperBoundWarningEN) }
         warnings += caution.map { "\($0.name): \($0.note ?? "graded caution")" }
 
         // 4. 토큰이 없으면 미리보기만
@@ -188,11 +195,13 @@ extension ToolKit {
         if context.isCancelled() { return cancelled(spec, reason: "request_cancelled") }
 
         // 6. 사람이 확인 창에서 눌러야 한다
-        let request = ConfirmationRequest(
+        var request = ConfirmationRequest(
             clientName: ToolKit.displayName(context.clientName), actionTitle: spec.actionTitle,
             confirmLabel: spec.confirmLabel, permanent: spec.permanent, lines: entries.map(\.line),
             itemCount: entries.count, totalBytes: total,
-            warnings: caution.map { "주의 · \($0.name): \($0.note ?? "")" }, timeout: env.confirmationTimeout)
+            warnings: (upperBound ? [ToolKit.upperBoundWarningKO] : []) + caution.map { "주의 · \($0.name): \($0.note ?? "")" },
+            timeout: env.confirmationTimeout)
+        request.totalIsUpperBound = upperBound
         switch env.confirmer.confirm(request) {
         case .approved: break
         case .cancelled:
@@ -235,7 +244,8 @@ extension ToolKit {
     func preview(_ spec: RemovalSpec, scan: StoredScan, ids: [String], allowCaution: Bool, entries: [Entry], total: Int64,
                  warnings: [String], token: ConfirmToken) -> ToolOutput {
         let verb = spec.permanent ? "permanently deleted" : "moved to the Trash"
-        let summary = "Preview only — nothing has been removed yet. \(entries.count) items, \(formatBytesShort(total)) in total, would be \(verb). "
+        let upperBound = entries.contains(where: \.sizeIsUpperBound)
+        let summary = "Preview only — nothing has been removed yet. \(entries.count) items, \(upperBound ? "up to " : "")\(formatBytesShort(total)) in total, would be \(verb). "
             + "Show this to the user and ask for consent before calling \(spec.tool) again with confirm_token."
         var argsEcho: [(String, JSONValue)] = [
             (spec.scanKey, .string(scan.id)),
@@ -250,7 +260,8 @@ extension ToolKit {
                 ("name", .string(entry.name)),
                 ("path", .string(entry.path)),
                 ("size_bytes", .int(entry.size)),
-                ("size", .string(formatBytesShort(entry.size))),
+                ("size", .string(entry.sizeIsUpperBound ? "최대 \(formatBytesShort(entry.size))" : formatBytesShort(entry.size))),
+                ("size_is_upper_bound", entry.sizeIsUpperBound ? .bool(true) : nil),
                 ("grade", entry.grade == "trash" ? nil : .string(entry.grade)),
                 ("what_you_lose", JSONValue.str(entry.note)),
             ])
@@ -261,6 +272,7 @@ extension ToolKit {
             ("action", .string(spec.permanent ? "delete_permanently" : "move_to_trash")),
             ("item_count", .int(Int64(entries.count))),
         ] + ToolKit.bytes("total", total) + [
+            ("total_is_upper_bound", .bool(upperBound)),
             ("items", .array(items)),
             ("warnings", .array(warnings.map { .string($0) })),
             ("confirm_token", .string(token.token)),
@@ -289,7 +301,25 @@ extension ToolKit {
             summary = "Moved \(report.processedCount) of \(selected) selected items (\(formatBytesShort(report.trashedBytes))) to the Trash. Space is freed when the Trash is emptied."
         }
         if !report.skipped.isEmpty { summary += " Skipped \(report.skipped.count) (see skipped for reasons)." }
+        if report.simulatorCount > 0 {
+            // simctl 몫은 잰 값만 확보량으로 말한다(simctl이 알려 준 크기는 최대치일 뿐이다)
+            if let measured = report.simulatorMeasuredBytes {
+                summary += " The \(report.simulatorCount) simulator item(s) removed through xcrun simctl freed \(formatBytesShort(measured)), measured as the change in free disk space before and after (simctl reported up to \(formatBytesShort(report.simulatorReportedBytes)); Apple's source files can stay in /System/Library/AssetsV2)."
+                    + (report.simulatorStillDeleting ? " Xcode was still deleting when measured, so more space may be freed later." : "")
+            } else {
+                summary += " The space freed by the \(report.simulatorCount) simulator item(s) removed through xcrun simctl could not be measured and is not included in the freed total (simctl reported up to \(formatBytesShort(report.simulatorReportedBytes)))."
+            }
+        }
         if !report.notes.isEmpty { summary += " Also: " + report.notes.joined(separator: " ") }
+        var simulator: [(String, JSONValue)] = []
+        if report.simulatorCount > 0 {
+            simulator = [
+                ("simulator_count", .int(Int64(report.simulatorCount))),
+                ("simulator_measured_freed_bytes", report.simulatorMeasuredBytes.map { .int($0) } ?? .null),
+                ("simulator_reported_bytes", .int(report.simulatorReportedBytes)),
+                ("simulator_still_deleting", .bool(report.simulatorStillDeleting)),
+            ]
+        }
         let pairs: [(String, JSONValue)] = [
             ("status", "done"),
             ("summary", .string(summary)),
@@ -298,7 +328,7 @@ extension ToolKit {
         ] + ToolKit.bytes("freed", report.freedBytes) + ToolKit.bytes("trashed", report.trashedBytes) + [
             ("skipped_count", .int(Int64(report.skipped.count))),
             ("skipped", .array(report.skipped.prefix(100).map { .object([("path", .string($0.path)), ("reason", .string($0.reason))]) })),
-        ]
+        ] + simulator
         return ToolOutput(structured: .object(pairs))
     }
 }

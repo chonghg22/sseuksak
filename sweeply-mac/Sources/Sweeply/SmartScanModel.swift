@@ -155,6 +155,8 @@ final class SmartScanModel {
     var includesTrash: Bool { selectedItems.contains { $0.category == .trash } }
     var includesCaution: Bool { selectedItems.contains { $0.safety == .caution } }
     var includesBrowser: Bool { selectedItems.contains { $0.category == .browserCaches } }
+    /// 고른 것에 simctl이 알려 준 런타임 크기가 들어 있다. 그 크기는 최대치라 "최대"로 보여 준다.
+    var selectedSizeIsUpperBound: Bool { selectedItems.contains(where: \.sizeIsUpperBound) }
 
     enum CategoryState { case on, mixed, off }
 
@@ -231,6 +233,7 @@ final class SmartScanModel {
                 try? await Task.sleep(for: .milliseconds(Int((Self.minimumWorkingTime - elapsed) * 1000)))
             }
             self.cleanFraction = 1
+            self.cleanedSummary = Self.settle(self.cleanedSummary, with: report)
             self.lastReport = report
             // 지운 결과는 이제 맞지 않으니 버린다. 다시 스캔하면 새로 만든다.
             self.result = nil
@@ -278,6 +281,16 @@ final class SmartScanModel {
                let skipped = try? JSONDecoder().decode([CleanReport.Skipped].self, from: data) {
                 report.skipped = skipped
             }
+            if selectedItems.contains(where: { $0.category == .simulatorRuntimes }) {
+                // simctl 몫: 최대치의 절반쯤 비워진 것처럼(실제로 18.6을 지웠을 때 8.84GB 중 약 4GB)
+                report.simulatorCount = selectedCount(in: .simulatorRuntimes)
+                report.simulatorReportedBytes = selectedSize(in: .simulatorRuntimes)
+                report.simulatorMeasuredBytes = selectedSize(in: .simulatorRuntimes) / 2
+                report.freedBytes = Int64(Double(selectedSize - selectedSize(in: .simulatorRuntimes)) * 0.97)
+                    + (report.simulatorMeasuredBytes ?? 0)
+                report.notes = [Cleaner.simulatorNote(report)]
+            }
+            cleanedSummary = Self.settle(cleanedSummary, with: report)
             lastReport = report
             self.result = result
             phase = .done
@@ -287,11 +300,25 @@ final class SmartScanModel {
     }
 }
 
+extension SmartScanModel {
+    /// 정리가 끝나면 시뮬레이터 줄을 simctl이 알려 준 최대치 대신 실제로 잰 확보량으로 바꾼다.
+    /// (결과 링의 "비웠어요" 합계에도 같은 값이 들어 있다.) 잴 수 없었으면 용량 없이 "측정 못 함"으로 둔다.
+    static func settle(_ summary: [CleanedEntry], with report: CleanReport) -> [CleanedEntry] {
+        summary.map { entry in
+            guard entry.category == .simulatorRuntimes else { return entry }
+            return CleanedEntry(category: entry.category, bytes: report.simulatorMeasuredBytes ?? 0,
+                                count: entry.count, measured: report.simulatorMeasuredBytes != nil)
+        }
+    }
+}
+
 /// 정리하는(한) 분류 하나
 struct CleanedEntry: Equatable {
     let category: JunkCategory
     let bytes: Int64
     let count: Int
+    /// false면 용량을 잴 수 없었다(시뮬레이터 정리에서 디스크 여유를 못 잰 때)
+    var measured: Bool = true
 }
 
 /// 백그라운드 작업 취소 표시(여러 스레드에서 읽는다)

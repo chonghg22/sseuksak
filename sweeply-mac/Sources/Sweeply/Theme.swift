@@ -195,7 +195,7 @@ struct CategoryStyle {
             if let items, items.allSatisfy({ $0.safety == .safe }) { return "다음 빌드 때 다시 만들어져요" }
             return "지우면 다시 내려받아야 해요"
         case .trash: return "비우면 되돌릴 수 없어요"
-        case .simulatorRuntimes: return "지우면 다시 받는 데 오래 걸림 · 직접 골라요"
+        case .simulatorRuntimes: return "용량은 최대치 · 다시 받는 데 오래 걸림 · 직접 골라요"
         case .docker: return "Docker에서 직접 정리하세요"
         }
     }
