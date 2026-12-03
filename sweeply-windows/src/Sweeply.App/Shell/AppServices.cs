@@ -18,7 +18,15 @@ public sealed class AppServices
     public required IUpdateSource Updates { get; init; }
 
     public SmartScanViewModel SmartScan => _scan ??= new SmartScanViewModel(Engine, Confirm);
-    public LargeFilesViewModel LargeFiles => _large ??= new LargeFilesViewModel(Engine, Confirm);
+    public LargeFilesViewModel LargeFiles => _large ??= CreateLargeFiles();
+
+    private LargeFilesViewModel CreateLargeFiles()
+    {
+        var vm = new LargeFilesViewModel(Engine, Confirm);
+        // 큰 파일을 휴지통으로 옮기면 스마트 스캔이 잰 휴지통 크기는 더 맞지 않는다(Cleaner도 비우기 직전에 다시 재서 막는다)
+        vm.Trashed += () => SmartScan.MarkRecycleBinChanged();
+        return vm;
+    }
     public SettingsViewModel Settings => _settings ??= new SettingsViewModel(SettingsStore, Updates);
 
     /// <summary>실제 앱: 지금 사용자의 프로필을 보는 엔진(CoreEngine), 앱 안 확인 창</summary>

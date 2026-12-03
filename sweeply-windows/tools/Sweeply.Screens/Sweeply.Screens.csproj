@@ -11,6 +11,8 @@
     <AssemblyName>Sweeply.Screens</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <NoWarn>$(NoWarn);WPF0001</NoWarn>
+    <!-- src 밖이지만 앱 internal을 쓰므로 지우기 · 옮기기 금지 분석기를 똑같이 건다 -->
+    <SweeplyBannedApis>true</SweeplyBannedApis>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Sweeply.App\Sweeply.App.csproj" />

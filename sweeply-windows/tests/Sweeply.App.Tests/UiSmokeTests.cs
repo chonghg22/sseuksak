@@ -58,8 +58,16 @@ public class UiSmokeTests
                     await Until(() => w.IsDialogOpen);
                     await Task.Delay(200);
                     Assert.Empty(engine.Cleaned); // 확인 창이 떠 있는 동안 정리하지 않는다
+                    // Enter를 누르고 있어도(자동 반복) · 창이 뜬 직후의 Enter로는 '정리하기'가 눌리지 않는다
+                    var now = DateTime.UtcNow;
+                    Assert.True(w.ShouldSwallowKey(System.Windows.Input.Key.Enter, isRepeat: true, now.AddSeconds(5)));
+                    Assert.True(w.ShouldSwallowKey(System.Windows.Input.Key.Space, isRepeat: true, now.AddSeconds(5)));
+                    Assert.True(w.ShouldSwallowKey(System.Windows.Input.Key.Enter, isRepeat: false, now));
+                    Assert.False(w.ShouldSwallowKey(System.Windows.Input.Key.Enter, isRepeat: false, now.AddSeconds(5)));
+                    Assert.False(w.ShouldSwallowKey(System.Windows.Input.Key.Tab, isRepeat: true, now));
                     w.CancelDialog();
                     Assert.False(await request);
+                    Assert.False(w.ShouldSwallowKey(System.Windows.Input.Key.Enter, isRepeat: true, DateTime.UtcNow)); // 창이 닫히면 평소대로
                     Assert.Empty(engine.Cleaned);
 
                     foreach (var key in Pages.All.Select(p => p.Key))
@@ -95,11 +103,6 @@ public class UiSmokeTests
         }
     }
 
-    private sealed class NoLinks : ISystemLinks
-    {
-        public void OpenStorageSettings() { }
-        public void Open(Uri uri) { }
-    }
 }
 
 /// <summary>앱 소스 규칙: 지우기는 엔진(CoreEngine → Cleaner)만 거친다.</summary>
@@ -122,6 +125,21 @@ public class AppSourceRulesTests
     {
         var hits = Sources().Where(s => Regex.IsMatch(s.Text, @"\bCleaner\b|ITrasher|IRecycleBinEmptier")).Select(s => s.Rel.Replace('\\', '/')).ToList();
         Assert.Equal(["Services/Engine.cs"], hits);
+    }
+
+    [Fact]
+    public void AppDeclaresNoNativeImports()
+    {
+        // 셸 삭제 API(SHFileOperation · SHEmptyRecycleBin · IFileOperation)를 앱에서 직접 부르는 길을 막는다. 네이티브 호출은 Sweeply.Core에만.
+        var hits = Sources().Where(s => Regex.IsMatch(s.Text, @"\b(DllImport|LibraryImport|ComImport|GeneratedComInterface)\b")).Select(s => s.Rel).ToList();
+        Assert.Empty(hits);
+    }
+
+    [Fact]
+    public void ManifestRunsWithoutAdmin()
+    {
+        string manifest = File.ReadAllText(Path.Combine(AppDir(), "app.manifest"));
+        Assert.Contains("level=\"asInvoker\"", manifest);
     }
 
     [Fact]

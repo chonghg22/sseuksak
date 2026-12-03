@@ -118,6 +118,13 @@ public static class Program
         await Until(() => w.Services.SmartScan.State != PageState.Scanning, TimeSpan.FromSeconds(5));
         if (w.Services.SmartScan.State != PageState.Results)
             throw new InvalidOperationException($"스캔 결과가 아님: {w.Services.SmartScan.State} {w.Services.SmartScan.Error}");
+        // 휴지통 비우기 · 주의 항목을 켠 확인 창(찍고 취소)
+        foreach (var c in w.Services.SmartScan.Categories.Where(c => c.Category is JunkCategory.recycleBin or JunkCategory.developerCaches)) c.IsOn = true;
+        var withBin = w.Services.SmartScan.RequestCleanAsync();
+        await Until(() => w.IsDialogOpen, TimeSpan.FromSeconds(5));
+        await Shot(w, dir, "2b-clean-confirm-recyclebin", theme);
+        w.CancelDialog();
+        if (await withBin) throw new InvalidOperationException("확인 창이 취소되지 않았다");
         // 정리 중(가짜 엔진: 파일을 건드리지 않는다)
         gate.HoldClean = true;
         var clean = w.Services.SmartScan.RequestCleanAsync();

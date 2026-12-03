@@ -100,3 +100,15 @@ internal sealed class FakeUpdates(string? version) : IUpdateSource
         return Task.FromResult(version is null ? null : new ReleaseInfo(version, new Uri("https://github.com/chonghg22/sweeply/releases/tag/" + version)));
     }
 }
+
+internal sealed class ThrowingUpdates : IUpdateSource
+{
+    // 응답 모양이 이상할 때 GetString()이 던지는 것과 같은 예외
+    public Task<ReleaseInfo?> LatestAsync(CancellationToken cancel) => throw new InvalidOperationException("tag_name이 문자열이 아님");
+}
+
+internal sealed class NoLinks : ISystemLinks
+{
+    public void OpenStorageSettings() { }
+    public void Open(Uri uri) { }
+}

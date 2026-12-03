@@ -80,8 +80,9 @@ public sealed class SettingsViewModel : Observable, INavBadge
                 : UpdateAvailable ? $"새 버전 {_latest.Version.TrimStart('v')}이(가) 나왔어요."
                 : "최신 버전을 쓰고 있어요.";
         }
-        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or JsonException)
+        catch (Exception)
         {
+            // 네트워크 · 응답 모양 · 무엇이든: 앱을 죽이지 않고 '확인하지 못했어요'로
             _status = "확인하지 못했어요. 인터넷 연결을 확인하세요.";
         }
         finally

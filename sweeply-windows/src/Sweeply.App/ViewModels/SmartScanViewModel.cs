@@ -51,9 +51,21 @@ public sealed class JunkItemViewModel : Observable
     public string Name => Item.Name;
     public long Size => Item.Size;
     public string SizeText => Sizes.Format(Item.Size);
-    public bool CanSelect => Item.IsRemovable;
+    public bool CanSelect => Item.IsRemovable && !IsStale;
+
+    /// <summary>스캔 뒤 바뀐 것을 알고 있는 항목(예: 큰 파일을 휴지통으로 옮긴 뒤의 휴지통) — 다시 스캔할 때까지 고를 수 없다</summary>
+    public bool IsStale { get; private set; }
+
+    internal void MarkStale()
+    {
+        IsStale = true;
+        SetQuietly(false);
+        Raise(nameof(CanSelect));
+        Raise(nameof(IsStale));
+    }
     public bool IsCaution => Item.Safety == Safety.caution;
     public bool IsInfoOnly => !Item.IsRemovable;
+    public bool IsRecycleBin => Item.Category == JunkCategory.recycleBin;
     public string Detail => string.IsNullOrEmpty(Item.Note) ? Item.DisplayPath : $"{Item.DisplayPath} · {Item.Note}";
 
     public bool IsSelected
@@ -119,8 +131,11 @@ public sealed class JunkCategoryViewModel : Observable
         set => Set(ref _expanded, value);
     }
 
+    internal void Refresh() => OnItemChanged();
+
     private void OnItemChanged()
     {
+        Raise(nameof(CanToggle));
         Raise(nameof(IsOn));
         Raise(nameof(SelectedCount));
         Raise(nameof(SelectedBytes));
@@ -207,10 +222,26 @@ public sealed class SmartScanViewModel : Observable, INavBadge
 
     public void CancelScan() => _cancel = true;
 
+    /// <summary>휴지통 내용이 스캔 뒤 바뀌었다(앱이 큰 파일을 휴지통으로 옮김). 휴지통 항목을 끄고 다시 스캔하라고 보여 준다.</summary>
+    public bool RecycleBinChanged { get; private set; }
+
+    public void MarkRecycleBinChanged()
+    {
+        if (State is not (PageState.Results or PageState.Empty)) return;
+        var bins = Categories.Where(c => c.Category == JunkCategory.recycleBin).SelectMany(c => c.Items).ToList();
+        if (bins.Count == 0) return;
+        foreach (var i in bins) i.MarkStale();
+        foreach (var c in Categories.Where(c => c.Category == JunkCategory.recycleBin)) c.Refresh();
+        RecycleBinChanged = true;
+        OnSelectionChanged();
+        Raise(nameof(RecycleBinChanged));
+    }
+
     internal void Load(JunkScanResult result)
     {
         _result = result;
         _outcome = null;
+        RecycleBinChanged = false;
         Categories = result.Items.GroupBy(i => i.Category)
             .Select(g => new JunkCategoryViewModel(g.Key, g, OnSelectionChanged)).ToList();
         State = Categories.Any(c => c.TotalBytes > 0) ? PageState.Results : PageState.Empty;

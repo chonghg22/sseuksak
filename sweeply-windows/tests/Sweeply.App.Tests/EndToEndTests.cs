@@ -118,7 +118,7 @@ public class EndToEndTests
         var only = Assert.Single(vm.Files);
         Assert.Equal("큰 파일.iso", only.Name);
         Assert.Equal("다운로드", only.Location);
-        Assert.Contains("정션 · 링크", vm.SkippedSummary);
+        Assert.Contains("링크 · 정션은 따라가지 않아요", vm.SkippedSummary);
 
         only.IsSelected = true;
         Assert.True(await vm.RequestTrashAsync());

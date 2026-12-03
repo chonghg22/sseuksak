@@ -59,6 +59,7 @@ public sealed partial class Cleaner
         var scanner = new JunkScanner(_locations);
         var rules = scanner.DeleteRootRules();
         var cutoff = DateTimeOffset.Now - scanner.TempMinimumAge;
+        var recycleBins = new List<JunkItem>();
         foreach (var id in itemIds.Order(StringComparer.Ordinal))
         {
             var item = result.Item(id);
@@ -69,7 +70,8 @@ public sealed partial class Cleaner
             }
             if (item.Category == JunkCategory.recycleBin)
             {
-                EmptyRecycleBin(item, report);
+                // 되돌릴 수 없으므로 맨 끝에 하나씩, 그때마다 '멈추기'를 본다
+                recycleBins.Add(item);
                 continue;
             }
             if (!item.IsRemovable || item.Root is null)
@@ -96,6 +98,7 @@ public sealed partial class Cleaner
         }
         if (targets.Count > 0)
             report.Merge(Remove(targets, Mode.Delete, DeleteGuard(roots), isCancelled));
+        foreach (var bin in recycleBins) EmptyRecycleBin(bin, report, isCancelled);
         return report;
     }
 

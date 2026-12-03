@@ -119,8 +119,8 @@ public sealed class LargeFilesViewModel : Observable
         get
         {
             var parts = new List<string> { "OneDrive · 동기화 폴더(지우면 클라우드에서도 지워져요)" };
-            int links = _result?.Skipped.Count(s => !s.Reason.Contains("클라우드", StringComparison.Ordinal)) ?? 0;
-            if (links > 0) parts.Add($"정션 · 링크 {links:N0}곳(따라가지 않아요)");
+            // 정션 · 링크는 하나하나 세어 보이지 않고 한 줄로(프로필에는 pnpm 등으로 수백 곳이 흔하다)
+            parts.Add("링크 · 정션은 따라가지 않아요");
             int unread = _result?.Unreadable.Count ?? 0;
             if (unread > 0) parts.Add($"읽지 못한 폴더가 있는 곳 {unread}곳");
             var drives = OtherDrives().ToList();
@@ -128,6 +128,9 @@ public sealed class LargeFilesViewModel : Observable
             return string.Join(" · ", parts);
         }
     }
+
+    /// <summary>파일을 휴지통으로 옮긴 뒤 부른다(스마트 스캔의 휴지통 크기가 바뀌었음을 알린다).</summary>
+    public event Action? Trashed;
 
     public async Task ScanAsync()
     {
@@ -222,6 +225,7 @@ public sealed class LargeFilesViewModel : Observable
             var report = await Task.Run(() => _engine.MoveToRecycleBin(plan.FileIds, result, () => _cancel));
             _outcome = CleanOutcome.From(report, sw.Elapsed);
             State = PageState.Done;
+            if (report.ProcessedCount > 0) Trashed?.Invoke();
         }
         catch (Exception e)
         {

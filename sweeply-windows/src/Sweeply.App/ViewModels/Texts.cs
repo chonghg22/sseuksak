@@ -22,7 +22,7 @@ public static class Texts
         JunkCategory.shaderCache => "다음 게임 실행이 잠깐 느려질 수 있어요",
         JunkCategory.crashDumps => "앱이 멈출 때 남긴 덤프 · 오류 보고",
         JunkCategory.developerCaches => "패키지 관리자 · 빌드 도구 캐시 · 다시 내려받아야 해요",
-        JunkCategory.recycleBin => $"{Join(items.Select(i => i.Name.Replace("휴지통(", "").TrimEnd(')')))} 휴지통 {items.Sum(i => (long)i.FileCount):N0}개 · 비우면 되돌릴 수 없어요",
+        JunkCategory.recycleBin => $"{Join(items.Select(i => i.Id.Split(':', 2)[^1].TrimEnd('\\')))} 휴지통 {items.Sum(i => (long)i.FileCount):N0}개 · 비우면 영구 삭제, 되돌릴 수 없어요",
         JunkCategory.systemItems => "관리자 권한이 필요해 용량만 보여 드려요 · 설정 › 저장소에서 정리",
         JunkCategory.virtualDisks => "용량만 보여 드려요 · 정리는 Docker Desktop · WSL에서 하세요",
         _ => c.Summary(),

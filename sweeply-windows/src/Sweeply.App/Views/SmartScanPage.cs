@@ -37,7 +37,8 @@ public sealed class SmartScanPage : UserControl
             Dispatcher.BeginInvoke(() => OnChanged(sender, e));
             return;
         }
-        if (e.PropertyName is "" or nameof(SmartScanViewModel.State) && _vm.State != _rendered) Render();
+        if ((e.PropertyName is "" or nameof(SmartScanViewModel.State) && _vm.State != _rendered)
+            || e.PropertyName == nameof(SmartScanViewModel.RecycleBinChanged)) Render();
         else if (e.PropertyName is "") Render();
         UpdateSummary();
     }
@@ -85,6 +86,8 @@ public sealed class SmartScanPage : UserControl
             default:
                 page.Children.Add(Header("스마트 스캔", sub, rescan));
                 page.Children.Add(Summary().M(0, 0, 0, 8));
+                if (_vm.RecycleBinChanged)
+                    page.Children.Add(InfoBar("휴지통이 바뀌었어요.", "스캔 뒤 큰 파일을 휴지통으로 옮겨서 휴지통 비우기는 고를 수 없어요. 비우려면 다시 스캔하세요.", "caution"));
                 page.Children.Add(OneDriveInfo());
                 page.Children.Add(T("분류", "SectionHeader"));
                 foreach (var c in _vm.Categories.Where(c => c.TotalBytes > 0)) page.Children.Add(CategoryCard(c));

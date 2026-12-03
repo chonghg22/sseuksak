@@ -108,12 +108,29 @@ public sealed class GitHubReleases : IUpdateSource
         using var response = await Http.GetAsync($"https://api.github.com/repos/{Repository}/releases/latest", cancel).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode) return null;
         using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancel).ConfigureAwait(false));
-        var root = doc.RootElement;
-        if (!root.TryGetProperty("tag_name", out var tag) || tag.GetString() is not { Length: > 0 } version) return null;
-        var page = root.TryGetProperty("html_url", out var url) && Uri.TryCreate(url.GetString(), UriKind.Absolute, out var u) && u.Scheme == "https"
-            ? u : ReleasesPage;
+        return Parse(doc.RootElement);
+    }
+
+    /// <summary>
+    /// 응답을 읽는다. 모양이 이상하면(객체가 아님 · 문자열이 아님) null. 릴리스 페이지 주소는
+    /// <c>https://github.com/chonghg22/sweeply/releases/…</c>일 때만 쓰고, 아니면 릴리스 목록 페이지로 바꾼다.
+    /// </summary>
+    internal static ReleaseInfo? Parse(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object) return null;
+        if (!root.TryGetProperty("tag_name", out var tag) || tag.ValueKind != JsonValueKind.String || tag.GetString() is not { Length: > 0 and <= 64 } version)
+            return null;
+        Uri page = ReleasesPage;
+        if (root.TryGetProperty("html_url", out var url) && url.ValueKind == JsonValueKind.String
+            && Uri.TryCreate(url.GetString(), UriKind.Absolute, out var u) && IsOurReleasePage(u))
+            page = u;
         return new ReleaseInfo(version, page);
     }
+
+    internal static bool IsOurReleasePage(Uri u) =>
+        u.Scheme == Uri.UriSchemeHttps && u.IsDefaultPort && string.Equals(u.Host, "github.com", StringComparison.OrdinalIgnoreCase)
+        && string.IsNullOrEmpty(u.UserInfo)
+        && u.AbsolutePath.StartsWith($"/{Repository}/releases/", StringComparison.Ordinal);
 }
 
 public static class AppInfo

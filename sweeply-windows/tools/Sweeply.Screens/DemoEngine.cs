@@ -63,7 +63,7 @@ internal sealed class DemoEngine : ISweeplyEngine
                 Item(JunkCategory.crashDumps, "앱 크래시 덤프", @"%USERPROFILE%\AppData\Local\CrashDumps", 172 * MB),
                 Item(JunkCategory.developerCaches, "Gradle 캐시", @"%USERPROFILE%\.gradle\caches", (long)(9.95 * GB), Safety.caution, "다음 빌드 때 다시 받아요"),
                 Item(JunkCategory.developerCaches, "npm 캐시", @"%USERPROFILE%\AppData\Local\npm-cache\_cacache", (long)(3.6 * GB), Safety.caution, "다음 설치 때 다시 받아요"),
-                Item(JunkCategory.recycleBin, "휴지통(C:)", @"C:\$Recycle.Bin", (long)(2.3 * GB), Safety.caution),
+                Item(JunkCategory.recycleBin, JunkScanner.RecycleBinName(@"C:\"), @"C:\$Recycle.Bin", (long)(2.3 * GB), Safety.caution),
                 Item(JunkCategory.systemItems, "Windows Update 내려받기", @"C:\Windows\SoftwareDistribution\Download", 14 * MB, Safety.infoOnly),
             ],
             Unreadable = [@"C:\Windows\Temp", @"C:\ProgramData\Microsoft\Windows\WER"],

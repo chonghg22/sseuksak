@@ -132,6 +132,42 @@ public class SmartScanViewModelTests
     }
 
     [Fact]
+    public async Task MovingLargeFilesToTheBinMakesTheScannedBinUnselectable()
+    {
+        var engine = Engine();
+        engine.Large = new LargeFileScanResult
+        {
+            ScannedAt = DateTimeOffset.Now, Root = "%USERPROFILE%", MinimumSize = 0,
+            Files = [new LargeFile { Id = @"%USERPROFILE%\a.iso", Path = @"C:\Users\시험\a.iso", Name = "a.iso", Size = 900 * MB }],
+        };
+        var services = new Sweeply.App.Shell.AppServices
+        {
+            Engine = engine, Confirm = new FakeConfirm(true), Links = new NoLinks(), SettingsStore = new MemorySettings(), Updates = new FakeUpdates(null),
+        };
+        var scan = services.SmartScan;
+        await scan.ScanAsync();
+        var bin = scan.Categories.Single(c => c.Category == JunkCategory.recycleBin);
+        bin.IsOn = true;
+        Assert.Contains(@"recycleBin:C:\", scan.BuildPlan().ItemIds);
+
+        var large = services.LargeFiles;
+        await large.ScanAsync();
+        large.ThresholdIndex = 0;
+        large.Files.Single().IsSelected = true;
+        Assert.True(await large.RequestTrashAsync());
+
+        Assert.True(scan.RecycleBinChanged);
+        Assert.False(bin.IsOn);
+        Assert.False(bin.CanToggle);
+        bin.IsOn = true;
+        Assert.DoesNotContain(@"recycleBin:C:\", scan.BuildPlan().ItemIds);
+        // 다시 스캔하면 다시 고를 수 있다
+        await scan.ScanAsync();
+        Assert.False(scan.RecycleBinChanged);
+        Assert.True(scan.Categories.Single(c => c.Category == JunkCategory.recycleBin).CanToggle);
+    }
+
+    [Fact]
     public async Task EmptyScanShowsEmptyState()
     {
         var vm = new SmartScanViewModel(new FakeEngine(), new FakeConfirm(true));
@@ -225,7 +261,8 @@ public class LargeFilesViewModelTests
     {
         var vm = await Scanned(Engine(), new FakeConfirm(false));
         Assert.Contains("OneDrive · 동기화 폴더", vm.SkippedSummary);
-        Assert.Contains("정션 · 링크 1곳", vm.SkippedSummary);
+        Assert.Contains("링크 · 정션은 따라가지 않아요", vm.SkippedSummary);
+        Assert.DoesNotContain("1곳", vm.SkippedSummary); // 정션 개수를 하나하나 세어 보이지 않는다
         Assert.Contains("다른 드라이브(D: · E:)", vm.SkippedSummary);
     }
 
@@ -305,6 +342,41 @@ public class SettingsViewModelTests
         await vm.CheckNowAsync();
         Assert.False(vm.UpdateAvailable);
         Assert.Equal("최신 버전을 쓰고 있어요.", vm.Status);
+    }
+
+    [Fact]
+    public async Task OddUpdateResponseNeverThrows()
+    {
+        var vm = new SettingsViewModel(new MemorySettings(), new ThrowingUpdates(), currentVersion: "0.4.0") { UpdateCheckEnabled = true };
+        await vm.CheckNowAsync();
+        Assert.Equal("확인하지 못했어요. 인터넷 연결을 확인하세요.", vm.Status);
+        Assert.False(vm.IsChecking);
+    }
+
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("\"v1.0.0\"")]
+    [InlineData("{\"tag_name\": 5}")]
+    [InlineData("{\"tag_name\": null}")]
+    [InlineData("{\"name\": \"v1\"}")]
+    public void MalformedReleaseJsonIsIgnored(string json)
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(json);
+        Assert.Null(GitHubReleases.Parse(doc.RootElement));
+    }
+
+    [Theory]
+    [InlineData("https://github.com/chonghg22/sweeply/releases/tag/v0.5.0", true)]
+    [InlineData("https://evil.example/chonghg22/sweeply/releases/tag/v0.5.0", false)]
+    [InlineData("http://github.com/chonghg22/sweeply/releases/tag/v0.5.0", false)]
+    [InlineData("https://github.com/someone/else/releases/tag/v0.5.0", false)]
+    [InlineData("https://github.com.evil.example/chonghg22/sweeply/releases/", false)]
+    [InlineData("https://user@github.com/chonghg22/sweeply/releases/tag/v1", false)]
+    public void ReleasePageMustBeOurGitHubReleases(string url, bool kept)
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse($"{{\"tag_name\":\"v0.5.0\",\"html_url\":\"{url}\"}}");
+        var info = GitHubReleases.Parse(doc.RootElement)!;
+        Assert.Equal(kept ? new Uri(url) : GitHubReleases.ReleasesPage, info.Page);
     }
 
     [Theory]
