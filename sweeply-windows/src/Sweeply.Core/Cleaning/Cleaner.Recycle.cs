@@ -200,8 +200,9 @@ internal sealed partial class ShellTrasher : ITrasher
             //    셸이 일부를 처리한 뒤 실패를 돌려줘도 실제로 일어난 일을 보고한다.
             var where = RecycleIdentity.Locate(item, out var now);
             if (where == RecycleIdentity.Where.RecycleBin) return new(TrashOutcome.Recycled);
-            if (where == RecycleIdentity.Where.Gone) return new(TrashOutcome.DeletedPermanently);
+            // 셸 안 확인(PreDeleteItem)이 취소했으면 셸은 그 항목에 손대지 않았다 — 검사한 객체가 사라졌어도 셸이 한 일이 아니다
             if (sink.Vetoed is { } veto) return new(TrashOutcome.Failed, veto);
+            if (where == RecycleIdentity.Where.Gone) return new(TrashOutcome.DeletedPermanently);
             if (where == RecycleIdentity.Where.Elsewhere) return new(TrashOutcome.Failed, $"휴지통이 아닌 곳으로 옮겨짐: {now}");
             // 검사한 파일은 원래 자리에 그대로 있다
             if (aborted) return new(TrashOutcome.Failed, "취소됨");

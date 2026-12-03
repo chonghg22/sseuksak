@@ -149,11 +149,13 @@ public class ShellPreDeleteTests
         Assert.NotNull(item);
         var result = new ShellTrasher
         {
-            BeforePerform = i => { File.Delete(i.FinalPath); File.WriteAllText(i.FinalPath, "swapped-in"); },
+            // 마지막 확인을 통과한 뒤 셸이 돌기 직전: 검사한 파일을 옆으로 치우고 같은 이름에 다른 파일을 둔다
+            BeforePerform = i => { File.Move(i.FinalPath, i.FinalPath + ".moved"); File.WriteAllText(i.FinalPath, "swapped-in"); },
         }.MoveToRecycleBin(item!);
-        Assert.Equal(TrashOutcome.Failed, result.Outcome);
+        Assert.True(result.Outcome == TrashOutcome.Failed, $"{result.Outcome}: {result.Reason}");
         Assert.Matches("바꿔치기|바뀜|다름", result.Reason);
-        Assert.Equal("swapped-in", File.ReadAllText(file)); // 바꿔친 파일은 휴지통으로 가지 않았다
+        Assert.Equal("swapped-in", File.ReadAllText(file)); // 바꿔친 파일은 휴지통으로 가지 않았다(셸 안에서 취소됨)
+        Assert.Equal("original", File.ReadAllText(file + ".moved"));
     }
 }
 
