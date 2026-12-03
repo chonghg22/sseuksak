@@ -9,5 +9,6 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Sweeply.Core.Tests" />
     <InternalsVisibleTo Include="Sweeply.AotSmoke" />
+    <InternalsVisibleTo Include="Sweeply.Mcp.Tests" />
   </ItemGroup>
 </Project>
