@@ -289,6 +289,14 @@ final class SmartScanModel {
                 report.freedBytes = Int64(Double(selectedSize - selectedSize(in: .simulatorRuntimes)) * 0.97)
                     + (report.simulatorMeasuredBytes ?? 0)
                 report.notes = [Cleaner.simulatorNote(report)]
+            } else if let (reported, measured) = LaunchOptions.previewSimulatorResult {
+                // 지울 수 있는 런타임이 없는 맥에서도 시뮬레이터 결과 화면을 확인한다(가짜 홈에서만, 지우지 않는다)
+                cleanedSummary.append(CleanedEntry(category: .simulatorRuntimes, bytes: reported, count: 1))
+                report.simulatorCount = 1
+                report.simulatorReportedBytes = reported
+                report.simulatorMeasuredBytes = measured
+                report.freedBytes += measured
+                report.notes = [Cleaner.simulatorNote(report)]
             }
             cleanedSummary = Self.settle(cleanedSummary, with: report)
             lastReport = report

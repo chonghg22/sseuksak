@@ -21,10 +21,13 @@ let package = Package(
         .testTarget(name: "SweeplyCoreTests", dependencies: ["SweeplyCore"], path: "sweeply-core/Tests/SweeplyCoreTests"),
 
         // SwiftUI 앱
-        .executableTarget(name: "Sweeply", dependencies: ["SweeplyCore", "SweeplyConnect"], path: "sweeply-mac/Sources/Sweeply"),
+        .executableTarget(name: "Sweeply", dependencies: ["SweeplyCore", "SweeplyConnect", "SweeplyUpdate"], path: "sweeply-mac/Sources/Sweeply"),
         // AI 앱 설정에 Sweeply를 넣고 빼는 일(설정 파일 병합 · claude 명령). Foundation과 Core(이름 상수)만 쓴다.
         .target(name: "SweeplyConnect", dependencies: ["SweeplyCore"], path: "sweeply-mac/Sources/SweeplyConnect"),
         .testTarget(name: "SweeplyConnectTests", dependencies: ["SweeplyConnect"], path: "sweeply-mac/Tests/SweeplyConnectTests"),
+        // 새 버전 알림(기본 꺼짐, 켜면 GitHub Releases latest를 익명 GET 하루 최대 한 번). Foundation만 쓴다.
+        .target(name: "SweeplyUpdate", path: "sweeply-mac/Sources/SweeplyUpdate"),
+        .testTarget(name: "SweeplyUpdateTests", dependencies: ["SweeplyUpdate"], path: "sweeply-mac/Tests/SweeplyUpdateTests"),
 
         // 읽기 전용 검사 명령(확인 · 디버그용). 아무것도 지우지 않는다.
         .executableTarget(name: "sweeply-scan", dependencies: ["SweeplyCore"], path: "sweeply-cli/Sources/sweeply-scan"),

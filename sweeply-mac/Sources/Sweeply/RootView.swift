@@ -34,27 +34,35 @@ enum SidebarSection: String, Hashable, CaseIterable {
 struct RootView: View {
     @Environment(AppRouter.self) private var router
     @Environment(DiskModel.self) private var disk
+    @Environment(UpdateModel.self) private var update
 
     var body: some View {
         HStack(spacing: 0) {
             Sidebar()
-            ZStack {
-                switch router.section {
-                case .smartScan: SmartScanView().transition(.opacity)
-                case .largeFiles: LargeFilesView().transition(.opacity)
-                case .apps: AppsView().transition(.opacity)
-                case .aiConnect: AIConnectView().transition(.opacity)
+            VStack(spacing: 0) {
+                UpdateBanner()
+                ZStack {
+                    switch router.section {
+                    case .smartScan: SmartScanView().transition(.opacity)
+                    case .largeFiles: LargeFilesView().transition(.opacity)
+                    case .apps: AppsView().transition(.opacity)
+                    case .aiConnect: AIConnectView().transition(.opacity)
+                    }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .motion(Theme.Motion.snappy, value: router.section)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .motion(Theme.Motion.snappy, value: router.section)
+            .motion(Theme.Motion.snappy, value: update.bannerVersion?.version.description)
         }
         .background(DeepGlowBackground())
         .foregroundStyle(P.text)
         .tint(P.teal)
         .ignoresSafeArea()
         .background(WindowConfigurator())
-        .onAppear { disk.refresh() }
+        .onAppear {
+            disk.refresh()
+            update.checkOnLaunch()
+        }
     }
 }
 

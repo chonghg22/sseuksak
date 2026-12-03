@@ -11,6 +11,7 @@ struct SweeplyApp: App {
     @State private var apps = AppsModel()
     @State private var disk = DiskModel()
     @State private var aiConnect = AIConnectModel()
+    @State private var update = UpdateModel()
 
     var body: some Scene {
         Window(AppIdentity.displayName, id: "main") {
@@ -21,6 +22,7 @@ struct SweeplyApp: App {
                 .environment(apps)
                 .environment(disk)
                 .environment(aiConnect)
+                .environment(update)
                 .frame(minWidth: Theme.Size.windowMin.width, minHeight: Theme.Size.windowMin.height)
                 .preferredColorScheme(.dark)
         }
@@ -40,6 +42,10 @@ struct SweeplyApp: App {
                 Button(rescanTitle) { rescan() }
                     .keyboardShortcut("r", modifiers: .command)
             }
+        }
+
+        Settings {
+            SettingsView().environment(update)
         }
     }
 
@@ -158,6 +164,8 @@ struct FolderTrasher: Trasher {
 /// - `-previewState cleaning|done|largeFilesWaiting`: 지우지 않고 그 상태 화면만 보여 준다
 /// - `-previewSheet confirm`: 스캔이 끝나면 정리 확인 시트를 띄운다(지우려면 직접 눌러야 한다)
 /// - `-previewSelect simulatorRuntimes,…`: 가짜 홈에서만, 그 분류의 항목을 미리 골라 둔다(지우지 않는다)
+/// - `-previewSimulatorResult 최대,잰값`: 가짜 홈에서만, 완료 화면에 시뮬레이터 정리 결과를 넣는다(지우지 않는다)
+/// - `-updateCurrentVersion 0.1.0`: 새 버전 확인을 이 버전 기준으로, 하루 제한 없이 한 번 한다(켜 두었을 때만)
 enum LaunchOptions {
     private static var defaults: UserDefaults { .standard }
 
@@ -168,6 +176,15 @@ enum LaunchOptions {
     static var selectApp: String? { defaults.string(forKey: "selectApp") }
     static var previewState: String? { defaults.string(forKey: "previewState") }
     static var previewSheet: String? { defaults.string(forKey: "previewSheet") }
+    /// `-previewSimulatorResult 8840000000,1000000000`: 가짜 홈의 `-previewState done`에서 시뮬레이터 정리 결과(최대치, 잰 값)를 보여 준다
+    static var previewSimulatorResult: (Int64, Int64)? {
+        guard fakeHome != nil, let raw = defaults.string(forKey: "previewSimulatorResult") else { return nil }
+        let parts = raw.split(separator: ",").compactMap { Int64($0) }
+        guard parts.count == 2, parts.allSatisfy({ $0 >= 0 }) else { return nil }
+        return (parts[0], parts[1])
+    }
+    /// 새 버전 확인에서 지금 버전 대신 쓸 값(x.y.z). 배너 확인용. 확인이 꺼져 있으면 여전히 묻지 않는다.
+    static var updateCurrentVersion: String? { defaults.string(forKey: "updateCurrentVersion") }
 
     /// 큰 파일을 찾을 폴더(홈 폴더 안만)
     static var largeFilesFolder: URL? {

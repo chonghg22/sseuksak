@@ -2,7 +2,7 @@
 
 macOS용 작은 청소 앱. 캐시 · 로그 · 휴지통 같은 정크를 찾아 지우고, 큰 파일을 찾고, 앱을 관련 파일과 함께 제거한다(한국어 화면, 어두운 모드 고정). Claude · Cursor 같은 AI 앱에 MCP로 연결해 대화로 스캔 · 정리할 수도 있다.
 
-SwiftUI 네이티브 앱이다. 네트워크 통신 · 분석 · 자동 업데이트 · 텔레메트리가 없고, sudo · 관리자 권한을 쓰지 않는다.
+SwiftUI 네이티브 앱이다. 기본으로 네트워크 요청을 하나도 보내지 않는다. 사용자가 설정에서 **새 버전 확인**을 켰을 때만 새 버전 확인 요청 하나를 보낸다([새 버전 알림](#새-버전-알림)). 분석 · 자동 업데이트 · 텔레메트리가 없고, sudo · 관리자 권한을 쓰지 않는다.
 
 > **초기 버전이다.** 파일을 지우는 도구이므로 사용자 책임으로 쓴다. 정리 전에 무엇을 지우는지 확인 창을 꼭 읽고, 중요한 자료는 백업해 둔다. MIT 라이선스로 배포하며 어떤 보증도 하지 않는다.
 
@@ -82,6 +82,18 @@ curl -fsSL https://raw.githubusercontent.com/chonghg22/sweeply/main/install.sh |
 - 실행 중인 앱은 먼저 종료하라고 알리고, 종료할 때까지 제거 버튼을 막는다.
 - 앱과 관련 파일은 모두 휴지통으로 옮긴다(되돌릴 수 있다).
 - 앱을 옮긴 뒤 Launchpad · Dock에 그 앱의 칸(물음표 아이콘)이 남으면 그 칸만 지우고 Dock을 한 번 다시 띄운다(Dock이 잠깐 사라졌다 나타난다). 같은 앱이 휴지통 밖 다른 곳에 있으면 건드리지 않고, Launchpad 배치는 초기화하지 않는다. Launchpad가 없는 macOS에서는 건너뛴다.
+
+### 새 버전 알림
+
+**기본으로 꺼져 있다.** 켜기 전에는 아무 요청도 보내지 않는다.
+
+- **켜는 법**: 메뉴 막대의 Sweeply › 설정…(⌘,) › **새 버전 확인**을 켠다. 같은 자리에서 끈다. 터미널에서는 `defaults write io.github.chonghg22.sweeply checkForUpdates -bool true`(끄기는 `false`).
+- **하는 일**: 켜 두면 앱을 시작할 때 하루 최대 한 번(마지막 시도에서 24시간이 지났을 때) GitHub에 최신 릴리스를 묻는다. 켜는 순간에도 한 번 묻는다. 최신 버전이 지금 버전보다 높으면(x.y.z를 숫자로 비교) 본문 위에 "새 버전 X.Y.Z" 배너와 **릴리스 페이지 열기** 버튼을 보여 준다. 배너는 닫을 수 있다(다음 실행 때 다시 보인다).
+- **하지 않는 일**: 내려받기 · 설치 · 자동 업데이트를 하지 않는다. 업데이트는 위의 설치 명령을 다시 돌려서 한다. 시험판(prerelease) · 초안 릴리스는 무시한다.
+- **보내는 것**: `GET https://api.github.com/repos/chonghg22/sweeply/releases/latest` 하나. 헤더는 `Accept: application/vnd.github+json`와 `User-Agent: Sweeply`뿐이고, 앱 버전 · 기기 · 사용자 정보 · 식별자 · 쿠키를 보내지 않는다(쿠키 · 캐시 · 자격 증명을 쓰지 않는 임시 세션). 응답에서는 태그 이름과 시험판 · 초안 여부만 읽는다. 릴리스 페이지 주소는 응답의 주소를 쓰지 않고 이 저장소 주소와 확인한 버전으로 만든다. 여느 웹 요청처럼 GitHub는 요청한 IP 주소를 볼 수 있다([GitHub 개인정보 처리방침](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement)).
+- **실패**: 네트워크가 없거나 GitHub가 오류(요청 한도 초과 등)를 돌려주면 아무것도 보여 주지 않고 넘어간다. 그날은 다시 묻지 않는다.
+- **남기는 것**: 설정 파일 `~/Library/Preferences/io.github.chonghg22.sweeply.plist`에 켬/끔(`checkForUpdates`), 마지막 시도 시각, 마지막으로 본 최신 버전만 둔다.
+- MCP 도우미(`sweeply-mcp`)와 검사 명령(`sweeply-scan`)은 네트워크 요청을 하지 않는다.
 
 ## 안전 규칙
 
@@ -225,7 +237,7 @@ scripts/build-app.sh               # 이 맥의 아키텍처로 → dist/Sweeply
 scripts/build-app.sh --universal   # arm64 + x86_64 범용
 open dist/Sweeply.app
 swift build                        # 전부 빌드(엔진 · 앱 · CLI)
-swift test                         # 전부 시험(엔진 · 연결 · MCP 서버, 임시 폴더에서만)
+swift test                         # 전부 시험(엔진 · 연결 · 새 버전 알림 · MCP 서버, 임시 폴더에서만, 네트워크 없이)
 swift build --product sweeply-mcp  # MCP 서버만
 ```
 
@@ -251,7 +263,7 @@ swift run sweeply-scan junk --json     # 결과를 JSON으로
 
 ```
 sweeply-core/      검사 · 삭제 엔진(SweeplyCore, Foundation만, UI 없음)과 그 시험. 안전 규칙이 여기 있다
-sweeply-mac/       맥 앱(Sweeply, SwiftUI), AI 앱 설정 병합(SweeplyConnect), 앱 아이콘 그리기(make-icon.swift)와 그 시험
+sweeply-mac/       맥 앱(Sweeply, SwiftUI), AI 앱 설정 병합(SweeplyConnect), 새 버전 알림(SweeplyUpdate), 앱 아이콘 그리기(make-icon.swift)와 그 시험
 sweeply-cli/       명령줄 도구: MCP 서버(SweeplyMCP · sweeply-mcp), 읽기 전용 검사 명령(sweeply-scan)과 그 시험
 sweeply-windows/   예정(지금은 README만)
 sweeply-website/   예정(지금은 README만)
@@ -276,12 +288,13 @@ docs/release-notes/    릴리스 노트
 
 ## English
 
-Sweeply is a small native macOS cleaner with a Korean UI: it finds and removes caches, logs and Trash contents, finds large files, and uninstalls apps together with their exactly-matching support files. No network access, no telemetry, no sudo.
+Sweeply is a small native macOS cleaner with a Korean UI: it finds and removes caches, logs and Trash contents, finds large files, and uninstalls apps together with their exactly-matching support files. No network requests by default, no telemetry, no sudo.
 
 - Renamed from Sseuksak (쓱싹) in 0.2.0. Upgrading removes the old `쓱싹.app` (only if its bundle ID is `io.github.sseuksak`), keeps existing `sseuksak` MCP entries working through the old `~/.local/bin/sseuksak-mcp` link, and the app's AI 연결 screen moves each AI app to the new `sweeply` entry with one button.
 - Install: `curl -fsSL https://raw.githubusercontent.com/chonghg22/sweeply/main/install.sh | bash` (installs to `/Applications`, or `~/Applications` if not writable; set `SWEEPLY_INSTALL_DIR` to override). Uninstall: append `-s -- --uninstall`.
 - macOS 14+, universal binary (Apple Silicon and Intel). The app is ad-hoc signed and **not notarized**, so a zip downloaded through a browser will be blocked by Gatekeeper; the install script avoids that.
 - **Early version. It deletes files — use at your own risk.** Junk is deleted only inside cache/log/Trash folders; user files and apps are only moved to the Trash. Every path is re-checked before removal (no symlinked roots, no crossing into other volumes, protected folders refused).
 - AI apps (Claude Desktop, Claude Code, Cursor, …) can use Sweeply as an MCP server: `~/.local/bin/sweeply-mcp` (stdio; the install script creates this link), e.g. `claude mcp add --scope user sweeply -- ~/.local/bin/sweeply-mcp`. Read-only tools scan junk, large files and apps; removal tools accept only IDs from the server's own scan results (never paths), return a preview and a single-use confirm token first, and remove nothing unless the user clicks the button in a macOS confirmation dialog shown by the server. The app's AI 연결 screen connects Claude Desktop, Claude Code and Cursor with one button (backs up the config first, merges only its own entry, and `claude mcp add` for Claude Code). See "AI 연결(MCP)" above for details and the safety model.
+- Optional update notice, **off by default**: turn on Sweeply › Settings… (⌘,) › 새 버전 확인 (or `defaults write io.github.chonghg22.sweeply checkForUpdates -bool true`). When on, the app sends one anonymous `GET https://api.github.com/repos/chonghg22/sweeply/releases/latest` at launch, at most once a day (headers `Accept` and `User-Agent: Sweeply` only; no app version, device or user data, no cookies), and shows a "새 버전 X.Y.Z" banner with a button that opens the release page if a newer version exists. It never downloads or installs anything; failures are ignored silently. As with any web request, GitHub sees your IP address.
 - Build from source with just the Command Line Tools: `scripts/build-app.sh`, tests with `swift test`.
 - License: MIT.
