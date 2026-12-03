@@ -51,7 +51,7 @@ extension ToolKit {
             return try coreIDs.map { coreID in
                 guard let item = result.item(id: coreID) else { throw ToolFailure("Item disappeared from the scan.") }
                 return Entry(serverID: scan.serverIDs[coreID] ?? coreID, coreID: coreID,
-                             line: "\(item.category.title) · \(item.name) — \(formatBytesShort(item.size))",
+                             line: "\(item.category.title) · \(item.name) — \(item.simulator != nil && item.simulator?.sizeBytes == nil ? "용량 정보 없음" : formatBytesShort(item.size))",
                              name: item.name, path: item.displayPath, size: item.size,
                              grade: item.isRemovable ? ToolKit.grade(item.safety) : "info_only",
                              note: item.note ?? item.category.summary)

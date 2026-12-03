@@ -113,27 +113,42 @@ final class ToolKit: @unchecked Sendable {
         let limit = try args.int("limit", default: 50, range: 1...1000)
 
         let progress = context.progress
-        let result = try JunkScanner(locations: env.locations).scan(
+        let result = try JunkScanner(locations: env.locations, simctl: env.simctl).scan(
             progress: { p in progress(max(0, p.fraction) * 100, 100, p.message) },
             isCancelled: context.isCancelled)
         let scan = store.add(.junk(result), prefix: "junk", itemPrefix: "j", coreIDs: result.items.map(\.id),
                              now: env.now(), lifetime: env.scanLifetime)
 
         func itemJSON(_ item: JunkItem) -> JSONValue {
-            .obj([
+            var pairs: [(String, JSONValue?)] = [
                 ("id", .string(scan.serverIDs[item.id] ?? "")),
                 ("category", .string(item.category.rawValue)),
                 ("category_title", .string(item.category.title)),
                 ("name", .string(item.name)),
                 ("path", .string(item.displayPath)),
-                ("size_bytes", .int(item.size)),
-                ("size", .string(formatBytesShort(item.size))),
+                ("size_bytes", item.simulator != nil && item.simulator?.sizeBytes == nil ? .null : .int(item.size)),
+                ("size", .string(item.simulator != nil && item.simulator?.sizeBytes == nil ? "정보 없음" : formatBytesShort(item.size))),
                 ("file_count", .int(Int64(item.fileCount))),
                 ("grade", .string(ToolKit.grade(item.safety))),
                 ("selected_by_default", .bool(item.isRemovable && item.isSelectedByDefault)),
                 ("removable", .bool(item.isRemovable)),
                 ("what_you_lose", .string(item.note ?? item.category.summary)),
-            ])
+            ]
+            if let info = item.simulator {
+                // simctl이 알려 주지 않은 값은 키를 빼지 않고 null로 둔다(AI가 "정보 없음"을 알 수 있게).
+                func text(_ value: String?) -> JSONValue { value.map { .string($0) } ?? .null }
+                pairs += [
+                    ("platform", text(info.platform)), ("version", text(info.version)),
+                    ("build", text(info.build)), ("last_used_at", text(info.lastUsedAt)),
+                    ("deletable", info.deletable.map { .bool($0) } ?? .null),
+                    ("in_use", .bool(info.isInUse)), ("protection_reason", text(info.protectionReason)),
+                    ("removed_with", .string(info.unavailableDevices == nil ? "xcrun simctl runtime delete" : "xcrun simctl delete unavailable")),
+                ]
+                if let devices = info.unavailableDevices {
+                    pairs.append(("unavailable_devices", .array(devices.map { .string($0) })))
+                }
+            }
+            return .obj(pairs)
         }
 
         let filtered = result.items.filter { category == nil || $0.category == category }

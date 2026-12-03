@@ -5,6 +5,7 @@ public enum JunkCategory: String, Codable, CaseIterable, Sendable, Identifiable 
     case userCaches
     case browserCaches
     case developerCaches
+    case simulatorRuntimes
     case appUpdates
     case logs
     case trash
@@ -17,6 +18,7 @@ public enum JunkCategory: String, Codable, CaseIterable, Sendable, Identifiable 
         case .userCaches: return "사용자 캐시"
         case .browserCaches: return "브라우저 캐시"
         case .developerCaches: return "개발 도구 캐시"
+        case .simulatorRuntimes: return "시뮬레이터 런타임"
         case .appUpdates: return "앱 업데이트 잔여물"
         case .logs: return "로그"
         case .trash: return "휴지통"
@@ -29,6 +31,7 @@ public enum JunkCategory: String, Codable, CaseIterable, Sendable, Identifiable 
         case .userCaches: return "앱이 쓰다 남긴 임시 데이터입니다. 앱이 필요할 때 다시 만듭니다. 실행 중인 앱은 끈 뒤 정리하면 좋습니다."
         case .browserCaches: return "웹 페이지 캐시만 지웁니다. 방문 기록 · 쿠키 · 로그인 정보는 그대로입니다."
         case .developerCaches: return "패키지 관리자와 빌드 도구의 캐시입니다. 일부는 다시 내려받아야 합니다."
+        case .simulatorRuntimes: return "지우면 다시 받는 데 오래 걸림. 버전별로 직접 고르세요."
         case .appUpdates: return "설치가 끝난 업데이트 내려받기 파일입니다. 진행 중인 업데이트가 있으면 다시 내려받습니다."
         case .logs: return "앱과 시스템 도구가 남긴 기록 파일입니다."
         case .trash: return "휴지통에 버린 파일입니다. 비우면 되돌릴 수 없습니다."
@@ -42,6 +45,7 @@ public enum JunkCategory: String, Codable, CaseIterable, Sendable, Identifiable 
         case .userCaches: return "shippingbox"
         case .browserCaches: return "globe"
         case .developerCaches: return "hammer"
+        case .simulatorRuntimes: return "iphone"
         case .appUpdates: return "arrow.down.circle"
         case .logs: return "doc.text"
         case .trash: return "trash"
@@ -83,9 +87,13 @@ public struct JunkItem: Codable, Identifiable, Sendable, Hashable {
     public var fileCount: Int
     /// 실제로 지울 경로(폴더 자체가 아니라 그 안의 항목). 정리 때 하나하나 다시 검사한다.
     public let targets: [String]
+    public var simulator: SimulatorItem? = nil
 
-    public var isSelectedByDefault: Bool { safety == .safe }
-    public var isRemovable: Bool { safety != .infoOnly && !targets.isEmpty }
+    public var isSelectedByDefault: Bool { safety == .safe && category != .simulatorRuntimes }
+    public var isRemovable: Bool {
+        if category == .simulatorRuntimes { return targets.isEmpty && simulator?.canDelete == true }
+        return simulator == nil && safety != .infoOnly && !targets.isEmpty
+    }
 }
 
 public struct ScanProgress: Sendable, Equatable {
@@ -115,6 +123,9 @@ public struct JunkScanResult: Codable, Sendable {
     public func item(id: String) -> JunkItem? { items.first { $0.id == id } }
     public var defaultSelection: Set<String> { Set(items.filter { $0.isRemovable && $0.isSelectedByDefault }.map(\.id)) }
     public var removableSize: Int64 { items.filter(\.isRemovable).reduce(0) { $0 + $1.size } }
+    public func removableSize(of category: JunkCategory) -> Int64 {
+        items(in: category).filter(\.isRemovable).reduce(0) { $0 + $1.size }
+    }
 }
 
 /// 정리 · 휴지통 이동 결과

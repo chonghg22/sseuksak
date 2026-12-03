@@ -477,7 +477,7 @@ private struct CategoryRow: View {
     let category: JunkCategory
     @State private var hovering = false
 
-    private var items: [JunkItem] { model.removableItems(in: category) }
+    private var items: [JunkItem] { model.result?.items(in: category) ?? [] }
     private var isExpanded: Bool { model.expanded.contains(category) }
 
     var body: some View {
@@ -522,6 +522,7 @@ private struct CategoryRow: View {
                     set: { model.setCategory(category, on: $0) }
                 ))
                 .toggleStyle(GlowToggleStyle(mixed: state == .mixed))
+                .disabled(model.removableItems(in: category).isEmpty)
             }
             .padding(.leading, 13)
             .padding(.trailing, 16)
@@ -561,20 +562,24 @@ private struct JunkItemRow: View {
         let isOn = model.selection.contains(item.id)
         HStack(spacing: 12) {
             RoundCheck(isOn: isOn, label: displayName) { model.toggle(item) }
+                .disabled(!item.isRemovable)
+                .opacity(item.isRemovable ? 1 : 0.3)
+                .help(item.isRemovable ? "" : (item.simulator?.protectionReason ?? "지울 수 없는 항목"))
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(displayName).font(F.itemTitle).foregroundStyle(P.text.opacity(isOn ? 0.95 : 0.7)).lineLimit(1)
                     if item.safety == .caution { Badge(text: "주의", tone: .warning) }
+                    if item.simulator?.isInUse == true { Badge(text: "사용 중", tone: .info) }
                 }
                 Text(item.note ?? item.displayPath)
                     .font(F.itemDetail)
                     .foregroundStyle(P.textTertiary)
-                    .lineLimit(1)
+                    .lineLimit(item.simulator == nil ? 1 : 3)
                     .truncationMode(.middle)
-                    .help(item.displayPath)
+                    .help(item.note ?? item.displayPath)
             }
             Spacer(minLength: 8)
-            Text(shortBytes(item.size))
+            Text(item.simulator != nil && item.simulator?.sizeBytes == nil ? "용량 정보 없음" : shortBytes(item.size))
                 .font(F.itemSize)
                 .foregroundStyle(P.text.opacity(isOn ? 0.85 : 0.5))
         }
@@ -586,9 +591,9 @@ private struct JunkItemRow: View {
         .onTapGesture { withMotion(Theme.Motion.snappy) { model.toggle(item) } }
         .onHover { hovering = $0 }
         .contextMenu {
-            Button("Finder에서 보기") {
+            if item.simulator == nil { Button("Finder에서 보기") {
                 SystemActions.revealInFinder(item.targets.prefix(1).map { URL(fileURLWithPath: $0).deletingLastPathComponent() })
-            }
+            } }
         }
     }
 
@@ -691,6 +696,11 @@ private struct CleanSummaryList: View {
                     }
                 }
                 if model.phase == .done, let report = model.lastReport {
+                    if !report.notes.isEmpty {
+                        NoticeCard(tone: .info, symbol: "info.circle", title: "알려 드려요",
+                                   message: report.notes.joined(separator: "\n"))
+                            .padding(.top, 6)
+                    }
                     Group {
                         if report.skippedCount > 0 {
                             SkippedList(skipped: report.skipped)
@@ -740,6 +750,27 @@ private struct CleanConfirmSheet: View {
                 .padding(.vertical, 4)
                 .glassCard()
 
+                if !simulatorItems.isEmpty {
+                    // 시뮬레이터는 무엇을 지우는지 버전 · 빌드까지 하나하나 보여 준다
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(simulatorItems.enumerated()), id: \.element.id) { index, item in
+                            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                                Text(item.name).font(F.bodyStrong).foregroundStyle(P.text).lineLimit(1)
+                                Spacer(minLength: 8)
+                                Text(item.simulator?.sizeBytes == nil ? "용량 정보 없음" : shortBytes(item.size))
+                                    .font(F.caption).foregroundStyle(P.textSecondary)
+                            }
+                            .padding(.vertical, 7)
+                            if index < simulatorItems.count - 1 {
+                                Rectangle().fill(P.divider).frame(height: 1)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 2)
+                    .glassCard()
+                }
+
                 VStack(spacing: 6) {
                     if model.includesTrash {
                         SheetNote(tone: .danger, symbol: "trash.fill",
@@ -749,8 +780,14 @@ private struct CleanConfirmSheet: View {
                         SheetNote(tone: .warning, symbol: "exclamationmark.triangle.fill",
                                   text: "'주의' 항목이 들어 있어요. 지운 뒤 다시 내려받아야 할 수 있어요.")
                     }
-                    SheetNote(tone: .neutral, symbol: "bolt.fill",
-                              text: "캐시 · 로그는 휴지통을 거치지 않고 바로 지워요. 앱이 필요할 때 다시 만들어요.")
+                    if !simulatorItems.isEmpty {
+                        SheetNote(tone: .warning, symbol: "iphone",
+                                  text: "시뮬레이터 런타임은 지우면 다시 받는 데 오래 걸려요. 파일을 직접 지우지 않고 Xcode(xcrun simctl)에 지우기를 맡겨요.")
+                    }
+                    if model.selectedItems.contains(where: { $0.category != .simulatorRuntimes }) {
+                        SheetNote(tone: .neutral, symbol: "bolt.fill",
+                                  text: "캐시 · 로그는 휴지통을 거치지 않고 바로 지워요. 앱이 필요할 때 다시 만들어요.")
+                    }
                     if model.includesBrowser {
                         SheetNote(tone: .neutral, symbol: "globe",
                                   text: "브라우저를 닫은 뒤 정리하면 더 많이 지울 수 있어요.")
@@ -763,6 +800,10 @@ private struct CleanConfirmSheet: View {
     }
 
     private var selectedCategories: [JunkCategory] {
-        model.order.filter { model.selectedSize(in: $0) > 0 }
+        model.order.filter { model.selectedCount(in: $0) > 0 }
+    }
+
+    private var simulatorItems: [JunkItem] {
+        model.selectedItems.filter { $0.category == .simulatorRuntimes }
     }
 }

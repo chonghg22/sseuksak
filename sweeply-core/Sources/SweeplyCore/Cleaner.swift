@@ -25,23 +25,27 @@ public final class Cleaner: @unchecked Sendable {
     public let trashGuard: PathGuard
     let trasher: Trasher
     let home: URL
+    let simctl: (any Simctl)?
     /// 앱을 휴지통으로 옮긴 뒤 Launchpad · Dock에 남은 그 앱의 칸을 없앤다(실제 환경에서만 넣는다. 시험 · 가짜 홈은 nil).
     public var appLeftovers: AppLeftoverCleaner?
 
-    public init(deleteGuard: PathGuard, trashGuard: PathGuard, trasher: Trasher = SystemTrasher(), home: URL) {
+    public init(deleteGuard: PathGuard, trashGuard: PathGuard, trasher: Trasher = SystemTrasher(), home: URL,
+                simctl: (any Simctl)? = nil) {
         self.deleteGuard = deleteGuard
         self.trashGuard = trashGuard
         self.trasher = trasher
         self.home = home
+        self.simctl = simctl
     }
 
     /// 실제 사용자 환경용 정리기.
-    public convenience init(locations: UserLocations, trasher: Trasher = SystemTrasher()) {
+    public convenience init(locations: UserLocations, trasher: Trasher = SystemTrasher(), simctl: (any Simctl)? = nil) {
         self.init(
             deleteGuard: PathGuard(allowedRoots: locations.junkDeleteRoots, protected: locations.protectedFolders),
             trashGuard: PathGuard(allowedRoots: locations.trashRoots, protected: locations.protectedFolders),
             trasher: trasher,
-            home: locations.home
+            home: locations.home,
+            simctl: simctl ?? (locations.home == UserLocations.current.home ? SystemSimctl() : nil)
         )
     }
 
@@ -53,13 +57,47 @@ public final class Cleaner: @unchecked Sendable {
                       progress: (Int, Int) -> Void = { _, _ in }) -> CleanReport {
         var report = CleanReport()
         var targets: [URL] = []
-        for id in itemIDs.sorted() {
+        // "지원 끝난 기기"를 런타임보다 먼저 처리한다. 런타임을 먼저 지우면 그 런타임의 기기가
+        // 새로 "지원 끝남"이 되어, 확인 창에 보여 준 목록과 달라져 건너뛰게 된다.
+        let unavailableID = SimulatorInventory.unavailableItemID
+        let ordered = itemIDs.sorted { a, b in
+            (a == unavailableID) != (b == unavailableID) ? a == unavailableID : a < b
+        }
+        for id in ordered {
             guard let item = result.item(id: id) else {
                 report.skipped.append(.init(path: id, reason: "스캔 결과에 없는 항목"))
                 continue
             }
             guard item.isRemovable else {
-                report.skipped.append(.init(path: item.displayPath, reason: "지우지 않는 항목(안내만)"))
+                report.skipped.append(.init(path: item.name, reason: item.simulator?.protectionReason ?? "지우지 않는 항목(안내만 또는 삭제 불가)"))
+                continue
+            }
+            if item.category == .simulatorRuntimes {
+                if isCancelled() {
+                    report.skipped.append(.init(path: item.name, reason: "취소됨"))
+                    continue
+                }
+                do {
+                    guard let simctl, let info = item.simulator else { throw SimulatorError("simctl을 사용할 수 없음") }
+                    // 지우기 직전에 simctl로 다시 읽는다. 확인 창을 보는 동안 Xcode 기본 런타임이나
+                    // 지원 끝난 기기 목록이 바뀌었으면 지우지 않는다(확인 창에 보여 준 것만 지운다).
+                    let fresh = try SimulatorInventory(simctl: simctl)
+                    guard let current = fresh.items.first(where: { $0.id == item.id }), current.isRemovable,
+                          current.simulator == info else {
+                        throw SimulatorError("스캔 뒤 런타임 또는 기기 정보가 바뀌었습니다. 다시 스캔하세요.")
+                    }
+                    if info.unavailableDevices != nil {
+                        _ = try simctl.run(.deleteUnavailable)
+                    } else {
+                        _ = try simctl.run(.deleteRuntime(info.identifier))
+                    }
+                    report.processedCount += 1
+                    // simctl은 지우기를 뒤에서 이어 할 수 있고, 용량은 이미지 크기일 뿐 실제로 확보한 양이 아니다.
+                    // 그래서 확보 용량(freedBytes)에 더하지 않는다.
+                    report.notes.append("\(item.name): simctl 정리 요청 완료 · 실제 확보 용량은 디스크 여유 공간에서 확인하세요.")
+                } catch {
+                    report.skipped.append(.init(path: item.name, reason: Cleaner.reason(for: error)))
+                }
                 continue
             }
             targets += item.targets.map { URL(fileURLWithPath: $0, isDirectory: false) }

@@ -5,6 +5,7 @@ public struct JunkScanner: Sendable {
     public let locations: UserLocations
     /// 사용자 캐시에서 빼는 폴더 이름(iCloud · 계정 관련, 자기 자신 등)
     public var excludedCacheNames: Set<String>
+    let simctl: (any Simctl)?
 
     public static let defaultExcludedCacheNames: Set<String> = [
         "CloudKit", "com.apple.bird", "com.apple.cloudd", "com.apple.akd", "FamilyCircle",
@@ -13,9 +14,11 @@ public struct JunkScanner: Sendable {
         AppIdentity.bundleIdentifier,
     ]
 
-    public init(locations: UserLocations, excludedCacheNames: Set<String> = JunkScanner.defaultExcludedCacheNames) {
+    public init(locations: UserLocations, excludedCacheNames: Set<String> = JunkScanner.defaultExcludedCacheNames,
+                simctl: (any Simctl)? = nil) {
         self.locations = locations
         self.excludedCacheNames = excludedCacheNames
+        self.simctl = simctl ?? (locations.home == UserLocations.current.home ? SystemSimctl() : nil)
     }
 
     struct Candidate {
@@ -118,6 +121,15 @@ public struct JunkScanner: Sendable {
             items.append(item)
             onEvent(.found(item))
         }
+        if !isCancelled(), let simctl, let inventory = try? SimulatorInventory(simctl: simctl) {
+            for item in inventory.items {
+                if isCancelled() { throw CancellationError() }
+                onEvent(.measuring(.simulatorRuntimes, name: item.name, fraction: 0.99))
+                items.append(item)
+                onEvent(.found(item))
+            }
+        }
+        if isCancelled() { throw CancellationError() }
         progress(ScanProgress(fraction: 1, message: "스캔 완료"))
 
         let order = Dictionary(uniqueKeysWithValues: JunkCategory.allCases.enumerated().map { ($1, $0) })

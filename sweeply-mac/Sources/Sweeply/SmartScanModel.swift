@@ -68,7 +68,7 @@ final class SmartScanModel {
         let started = Date()
         scanStartedAt = started
         let inbox = EventInbox<JunkScanEvent>()
-        let scanner = JunkScanner(locations: Services.locations)
+        let scanner = JunkScanner(locations: Services.locations, simctl: Services.simctl)
         task = Task {
             let work = Task.detached(priority: .userInitiated) { () -> Result<JunkScanResult, Error> in
                 Result {
@@ -125,7 +125,7 @@ final class SmartScanModel {
         switch outcome {
         case .success(let result):
             self.result = result
-            selection = result.defaultSelection
+            selection = result.defaultSelection.union(Self.previewSelection(result))
             scanDuration = duration
             order = Self.displayOrder(result, selection: selection)
             expanded = LaunchOptions.expand
@@ -139,11 +139,11 @@ final class SmartScanModel {
 
     /// 켜진 분류를 위로(큰 것부터), 꺼진 분류를 아래로. Docker는 맨 아래에 따로 둔다.
     static func displayOrder(_ result: JunkScanResult, selection: Set<String>) -> [JunkCategory] {
-        let categories = JunkCategory.allCases.filter { $0 != .docker && result.items(in: $0).contains(where: \.isRemovable) }
+        let categories = JunkCategory.allCases.filter { $0 != .docker && !result.items(in: $0).isEmpty }
         func isOn(_ c: JunkCategory) -> Bool { result.items(in: c).contains { selection.contains($0.id) } }
         return categories.sorted { a, b in
             if isOn(a) != isOn(b) { return isOn(a) }
-            return result.totalSize(of: a) > result.totalSize(of: b)
+            return result.removableSize(of: a) > result.removableSize(of: b)
         }
     }
 
@@ -165,8 +165,13 @@ final class SmartScanModel {
         return count == items.count ? .on : .mixed
     }
 
-    /// 분류 스위치: 켜면 분류의 모든 항목을, 끄면 모두 뺀다
+    /// 분류 스위치: 켜면 분류의 모든 항목을, 끄면 모두 뺀다.
+    /// 시뮬레이터 런타임은 버전마다 직접 고르게 한다: 켜면 목록만 펼치고 아무것도 고르지 않는다.
     func setCategory(_ category: JunkCategory, on: Bool) {
+        if on, category == .simulatorRuntimes {
+            expanded.insert(category)
+            return
+        }
         let ids = removableItems(in: category).map(\.id)
         if on { selection.formUnion(ids) } else { selection.subtract(ids) }
     }
@@ -192,7 +197,8 @@ final class SmartScanModel {
         result?.items(in: category).filter(\.isRemovable) ?? []
     }
 
-    func totalSize(of category: JunkCategory) -> Int64 { result?.totalSize(of: category) ?? 0 }
+    /// 분류 줄에 보이는 용량. 지울 수 없는 항목(사용 중인 런타임 등)은 넣지 않는다.
+    func totalSize(of category: JunkCategory) -> Int64 { removableItems(in: category).reduce(0) { $0 + $1.size } }
 
     // MARK: - 정리
 
@@ -202,7 +208,7 @@ final class SmartScanModel {
         let ids = selection
         cleanedSummary = order.compactMap { category in
             let bytes = selectedSize(in: category)
-            return bytes > 0 ? CleanedEntry(category: category, bytes: bytes, count: selectedCount(in: category)) : nil
+            return selectedCount(in: category) > 0 ? CleanedEntry(category: category, bytes: bytes, count: selectedCount(in: category)) : nil
         }
         cleanTotalBytes = selectedSize
         cleanFraction = 0
@@ -234,6 +240,13 @@ final class SmartScanModel {
     }
 
     // MARK: - 화면 확인용 상태(지우지 않는다)
+
+    /// `-previewSelect 분류,…`: 가짜 홈에서만, 그 분류의 지울 수 있는 항목을 미리 골라 둔다(지우지 않는다).
+    static func previewSelection(_ result: JunkScanResult) -> Set<String> {
+        guard LaunchOptions.fakeHome != nil, let raw = UserDefaults.standard.string(forKey: "previewSelect") else { return [] }
+        let categories = Set(raw.split(separator: ",").compactMap { JunkCategory(rawValue: String($0)) })
+        return Set(result.items.filter { categories.contains($0.category) && $0.isRemovable }.map(\.id))
+    }
 
     private func applyPreviewIfNeeded() {
         guard !previewApplied, let state = LaunchOptions.previewState, let result else { return }
