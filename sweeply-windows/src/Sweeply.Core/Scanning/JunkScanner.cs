@@ -45,6 +45,29 @@ public sealed class JunkScanner
 
     private const string BrowserNote = "브라우저를 닫은 뒤 정리하면 좋습니다. 방문 기록 · 쿠키 · 로그인은 지우지 않습니다.";
 
+    /// <summary>정크 정리에서 허용 루트가 될 수 있는 것(스캐너가 정한 고정 목록). Cleaner는 호출자가 넘긴 루트를 믿지 않고 이것과 맞춰 본다.</summary>
+    internal sealed record RootRule(string Root, Func<WalkEntry, bool>? Filter, bool IsTemp);
+
+    internal List<RootRule> DeleteRootRules()
+    {
+        var rules = Definitions([]).Where(d => !d.MeasureOnly && d.Safety != Safety.infoOnly)
+            .Select(d => new RootRule(d.Root, d.Filter, false)).ToList();
+        if (TempIsSafeRoot()) rules.Add(new RootRule(Locations.Temp, null, true));
+        return rules;
+    }
+
+    /// <summary>
+    /// %TEMP%를 정크 루트로 써도 되는지: 드라이브 루트가 아니고, 다른 보호 폴더(프로필 · AppData · 알려진 폴더 · OneDrive)와
+    /// 같거나 그 위가 아니어야 한다(TEMP가 프로필 등으로 잘못 설정된 경우 막는다).
+    /// </summary>
+    internal bool TempIsSafeRoot()
+    {
+        if (!PathSyntax.TryNormalize(Locations.Temp, out var temp, out _) || temp.Length <= 3) return false;
+        foreach (var p in Locations.ProtectedFoldersExceptTemp())
+            if (PathSyntax.TryNormalize(p, out var n, out _) && PathSyntax.IsSameOrUnder(n, temp)) return false;
+        return true;
+    }
+
     internal List<Definition> Definitions(List<SkippedRoot> skipped)
     {
         var l = Locations;
@@ -241,6 +264,11 @@ public sealed class JunkScanner
         UsableCheck usable, Func<bool>? isCancelled)
     {
         string temp = Locations.Temp;
+        if (!TempIsSafeRoot())
+        {
+            skipped.Add(new(Locations.Display(temp), "TEMP가 프로필 · 알려진 폴더와 겹쳐 쓰지 않음"));
+            return;
+        }
         if (!usable(temp, out _)) return;
         var children = FileWalker.Children(temp);
         if (children is null)

@@ -117,7 +117,7 @@ internal static unsafe partial class Win32
     public const int FindExSearchNameMatch = 0;
 
     [LibraryImport("kernel32.dll", EntryPoint = "CreateFileW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
-    public static partial SafeFileHandle CreateFile(string lpFileName, uint dwDesiredAccess, uint dwShareMode,
+    private static partial SafeFileHandle CreateFile(string lpFileName, uint dwDesiredAccess, uint dwShareMode,
         nint lpSecurityAttributes, uint dwCreationDisposition, uint dwFlagsAndAttributes, nint hTemplateFile);
 
     [LibraryImport("kernel32.dll", EntryPoint = "GetFinalPathNameByHandleW", SetLastError = true)]
@@ -176,6 +176,7 @@ internal static unsafe partial class Win32
     // ---- 도우미 ----
 
     /// <summary>링크를 따라가지 않고 연다(FILE_FLAG_OPEN_REPARSE_POINT). 실패하면 Win32 오류 코드.</summary>
+    /// <remarks>플래그는 고정(FILE_FLAG_DELETE_ON_CLOSE 같은 것을 넣을 수 없다). CreateFile은 private이라 이 입구만 쓴다.</remarks>
     public static SafeFileHandle OpenNoFollow(string extendedPath, uint access, uint share, out int error)
     {
         var h = CreateFile(extendedPath, access, share, 0, OPEN_EXISTING,

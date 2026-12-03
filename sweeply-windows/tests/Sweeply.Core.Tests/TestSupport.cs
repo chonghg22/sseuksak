@@ -167,7 +167,7 @@ public static class Links
 }
 
 /// <summary>휴지통 대신 시험 폴더로 옮기는 가짜(맥 시험과 같은 방식).</summary>
-public sealed class FakeTrasher(string bin) : ITrasher
+internal sealed class FakeTrasher(string bin) : ITrasher
 {
     public TrashOutcome Outcome { get; set; } = TrashOutcome.Recycled;
     public string? Refuse { get; set; }

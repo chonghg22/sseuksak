@@ -24,7 +24,9 @@ public class SafetyRulesTests
 
     private static readonly Regex DeletingApis = new(
         @"SetFileInformationByHandle|DeleteFile|RemoveDirectory|IFileOperation\b|SHFileOperation|SHEmptyRecycleBin|MoveFileEx|MoveFileW|FileDisposition|"
-        + @"File\.Delete|Directory\.Delete|File\.Move|Directory\.Move|\.MoveTo\(|File\.Replace|DeleteOnClose|RemovePackageAsync|Process\.Start|FileIO\.FileSystem",
+        + @"File\.Delete|Directory\.Delete|File\.Move|Directory\.Move|\.MoveTo\(|File\.Replace|DeleteOnClose|DELETE_ON_CLOSE|0x0?4000000|RemovePackageAsync|"
+        + @"DeprovisionPackage|Process\.Start|FileIO\.FileSystem|NtSetInformationFile|ZwSetInformationFile|MoveFileWithProgress|ReplaceFile|"
+        + @"ShellExecute|CreateProcess|StorageFile|StorageFolder|IStorageItem|DeleteAsync|MoveAsync|RenameAsync|MoveAndReplaceAsync",
         RegexOptions.Compiled);
 
     [Fact]
@@ -40,6 +42,21 @@ public class SafetyRulesTests
     }
 
     [Fact]
+    public void DeleteAccessIsRequestedOnlyByPathGuardForCleaner()
+    {
+        // DELETE 접근으로 여는 곳은 PathGuard(Cleaner가 부르는 GuardAccess.Delete 경로) 하나. CreateFile은 private.
+        var hits = Sources("src").Where(s => s.Text.Contains("Win32.DELETE") || s.Text.Contains("GuardAccess.Delete"))
+            .Select(s => s.Rel.Replace('\\', '/')).OrderBy(x => x).ToList();
+        Assert.All(hits, h => Assert.Matches(@"^src/Sweeply\.Core/(Safety/PathGuard\.cs|Cleaning/Cleaner[^/]*\.cs)$", h));
+        var win32 = Sources("src").Single(s => s.Rel.EndsWith("Win32.cs")).Text;
+        Assert.Contains("private static partial SafeFileHandle CreateFile(", win32);
+        Assert.DoesNotContain("public static partial SafeFileHandle CreateFile(", win32);
+        // 열기 입구들은 public으로 열려 있지 않다(Check만 public)
+        Assert.False(typeof(PathGuard).GetMethod("Open")?.IsPublic ?? false);
+        Assert.False(typeof(Cleaner).Assembly.GetType("Sweeply.Core.ITrasher")!.IsPublic);
+    }
+
+    [Fact]
     public void BannedApiRuleIsNeverSuppressedInSources()
     {
         var hits = Sources("src").Where(s => s.Text.Contains("RS0030")).Select(s => s.Rel).ToList();
@@ -51,7 +68,8 @@ public class SafetyRulesTests
         var banned = File.ReadAllText(Path.Combine(WindowsDir(), "BannedSymbols.txt"));
         foreach (var s in new[] { "M:System.IO.File.Delete(System.String)", "M:System.IO.Directory.Delete(System.String,System.Boolean)",
                      "M:System.IO.FileInfo.Delete", "M:System.IO.File.Move(System.String,System.String)", "T:Microsoft.VisualBasic.FileIO.FileSystem",
-                     "M:System.Diagnostics.Process.Start(System.Diagnostics.ProcessStartInfo)" })
+                     "M:System.Diagnostics.Process.Start(System.Diagnostics.ProcessStartInfo)", "T:Windows.Storage.StorageFile",
+                     "T:Windows.Storage.StorageFolder", "M:Windows.Management.Deployment.PackageManager.RemovePackageAsync(System.String)" })
             Assert.Contains(s, banned);
     }
 

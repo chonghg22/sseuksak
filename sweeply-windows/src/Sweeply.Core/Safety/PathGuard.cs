@@ -44,7 +44,7 @@ public readonly record struct GuardResult(bool Ok, string? FinalPath, GuardedKin
 }
 
 /// <summary>열 때 요청할 권한.</summary>
-public enum GuardAccess
+internal enum GuardAccess
 {
     /// <summary>속성만 읽는다(검사 · 시험용).</summary>
     ReadAttributes,
@@ -177,7 +177,7 @@ public sealed class PathGuard
     /// <summary>
     /// 검사를 통과하면 그 항목을 연 핸들을 돌려준다(링크를 따라가지 않는다). 실패하면 null과 이유.
     /// </summary>
-    public GuardedItem? Open(string path, GuardAccess access, out PathRejection rejection)
+    internal GuardedItem? Open(string path, GuardAccess access, out PathRejection rejection)
     {
         if (!PathSyntax.TryNormalize(path, out var normalized, out rejection)) return null;
         if (normalized.Length <= 3) { rejection = PathRejection.ProtectedPath; return null; }
@@ -208,7 +208,7 @@ public sealed class PathGuard
     /// 긴 경로도 받는다(<c>\\?\</c>). 열고 나서 최종 경로가 "부모의 지금 최종 경로 + 이름"과 같은지 확인한다 —
     /// 그 사이에 부모 경로에 정션이 끼어들었으면 거부한다.
     /// </summary>
-    public GuardedItem? OpenChild(GuardedItem parent, string childName, GuardAccess access, out PathRejection rejection)
+    internal GuardedItem? OpenChild(GuardedItem parent, string childName, GuardAccess access, out PathRejection rejection)
     {
         rejection = PathRejection.InvalidComponent;
         if (childName.Length == 0 || childName is "." or ".." || childName.IndexOfAny(['\\', '/', ':']) >= 0) return null;

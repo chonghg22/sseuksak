@@ -107,14 +107,16 @@ public sealed record UserLocations
     public string Override(string name, string fallback) => Overrides.TryGetValue(name, out var v) ? v : fallback;
 
     /// <summary>보호 목록: 프로필, AppData 셋, 알려진 폴더, OneDrive 루트, Temp 자체.</summary>
-    public IEnumerable<string> ProtectedFolders()
+    public IEnumerable<string> ProtectedFolders() => ProtectedFoldersExceptTemp().Append(Temp);
+
+    /// <summary>Temp를 뺀 보호 목록(Temp가 이것들과 겹치는지 볼 때 쓴다)</summary>
+    public IEnumerable<string> ProtectedFoldersExceptTemp()
     {
         yield return Profile;
         yield return Path.Combine(Profile, "AppData");
         yield return LocalAppData;
         yield return RoamingAppData;
         yield return Path.Combine(Profile, "AppData", "LocalLow");
-        yield return Temp;
         foreach (var k in KnownFolders) yield return k;
         foreach (var o in OneDriveRoots) yield return o;
     }

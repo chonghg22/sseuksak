@@ -4,12 +4,12 @@ using Sweeply.Core.Native;
 
 namespace Sweeply.Core;
 
-public enum TrashOutcome { Recycled, DeletedPermanently, Failed }
+internal enum TrashOutcome { Recycled, DeletedPermanently, Failed }
 
-public readonly record struct TrashResult(TrashOutcome Outcome, string? Reason = null);
+internal readonly record struct TrashResult(TrashOutcome Outcome, string? Reason = null);
 
 /// <summary>휴지통 이동 방법. 앱은 <see cref="ShellTrasher"/>(IFileOperation), 시험은 임시 폴더로 옮기는 가짜를 넣는다.</summary>
-public interface ITrasher
+internal interface ITrasher
 {
     /// <summary>휴지통으로 옮길 수 있으면 null, 아니면 건너뛸 이유(옮기지 않는다 — 절대 영구 삭제로 대체하지 않는다).</summary>
     string? CanRecycle(string finalPath, long size);
@@ -24,7 +24,7 @@ public interface ITrasher
 /// ③ <c>IFileOperationProgressSink.PostDeleteItem</c>의 <c>psiNewlyCreated</c>가 null이면 휴지통에 안 간 것 → 결과에 적는다.
 /// 긴 경로(259자 초과)는 셸이 다루지 못하므로 PathGuard 단계에서 이미 건너뛴다.
 /// </summary>
-public sealed class ShellTrasher : ITrasher
+internal sealed class ShellTrasher : ITrasher
 {
     private const uint FOF_SILENT = 0x0004;
     private const uint FOF_NOCONFIRMATION = 0x0010;

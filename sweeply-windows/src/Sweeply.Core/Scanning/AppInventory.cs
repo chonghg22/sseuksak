@@ -194,7 +194,7 @@ public static class AppInventory
                 {
                     var v = p.Id.Version;
                     string? location = null;
-                    try { location = p.InstalledLocation?.Path; }
+                    try { location = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041) ? p.InstalledPath : null; }
                     catch (Exception) { /* 설치 위치를 못 읽는 패키지가 있다 */ }
                     list.Add(new PackageRecord
                     {

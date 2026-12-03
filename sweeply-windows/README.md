@@ -49,7 +49,8 @@ sweeply-scan apps  [--json] [--no-msix]
 | 규칙 | 구현 |
 | --- | --- |
 | 지우는 코드는 한 곳 | `Cleaning/Cleaner*.cs`만. 지우기 P/Invoke(`SetFileInformationByHandle(FileDispositionInfoEx)`)와 `IFileOperation`은 그 파일 안의 private 선언. .NET 지우기 · 옮기기 API는 `BannedApiAnalyzers`가 빌드에서 금지(경고=오류), 억제(`RS0030`)는 시험이 금지 |
-| 임의 경로 금지 | 공개 입구는 `Clean(itemIds, JunkScanResult)` · `MoveToRecycleBin(fileIds, LargeFileScanResult)`뿐 |
+| 그 밖의 지우는 수단 | `CreateFile`은 private(`OpenNoFollow`만, 플래그 고정 — `FILE_FLAG_DELETE_ON_CLOSE` 불가). DELETE 접근은 PathGuard가 Cleaner용으로만 요청. WinRT `StorageFile` · `StorageFolder` · `IStorageItem`, `PackageManager.RemovePackageAsync` · `DeprovisionPackageForAllUsersAsync`, `File.Copy(덮어쓰기)`는 BannedSymbols로 금지(카나리아가 확인). `NtSetInformationFile` · `MoveFileWithProgress` · `ReplaceFile` · `ShellExecute` · `CreateProcess` · `DELETE_ON_CLOSE`는 저장소 grep 시험으로 Cleaner 밖에서 금지 |
+| 임의 경로 금지 | 공개 입구는 `Clean(itemIds, JunkScanResult)` · `MoveToRecycleBin(fileIds, LargeFileScanResult)`뿐. 결과 객체는 위조될 수 있으므로 **허용 루트는 결과의 `Root`가 아니라 스캐너가 정한 고정 목록**(`JunkScanner.DeleteRootRules`)과 맞는 것만 쓰고, 목표는 그 루트의 바로 아래 항목이며 분류 규칙(썸네일 이름 · Temp 7일)을 정리 때 다시 만족해야 한다. 보호 폴더와 같거나 그 위인 루트는 거부(TEMP가 프로필 등을 가리키면 Temp를 쓰지 않음). `PathGuard.Open` · `ITrasher` · 바꿔 끼우는 Cleaner 생성자는 internal |
 | 경로마다 검사 | `PathGuard`: 링크를 따라가지 않고 열어(`FILE_FLAG_OPEN_REPARSE_POINT`) `GetFinalPathNameByHandleW`로 최종 경로(8.3 · 대소문자 · subst · `\\?\` 풀림). 입력 · 최종 경로 양쪽 조상에 reparse point가 있으면 거부. 루트도 매번 같은 방식으로 확인(루트나 조상이 정션이면 그 루트를 안 씀). 루트 안인지는 대소문자 무시 비교 + 그 자리 폴더의 (볼륨 일련번호, 파일 ID)가 루트와 같은지 |
 | 검사한 것을 지운다 | PathGuard가 연 그 핸들에 삭제 표시(POSIX 방식 · 읽기 전용 무시). 폴더 안 자식도 하나하나 열어 "부모의 지금 최종 경로 + 이름"과 같은지 확인 |
 | 링크 | 정크 모드는 링크 자체만 지움(대상은 그대로), 휴지통 모드는 건너뜀 |

@@ -20,18 +20,21 @@ public sealed partial class Cleaner
     private readonly UserLocations _locations;
     private readonly ITrasher _trasher;
 
-    public Cleaner(UserLocations locations, ITrasher? trasher = null)
+    public Cleaner(UserLocations locations) : this(locations, null) { }
+
+    /// <summary>휴지통 이동 방법을 바꿔 끼우는 입구는 시험에만 연다(호출자가 영구 삭제 동작을 넣지 못하게).</summary>
+    internal Cleaner(UserLocations locations, ITrasher? trasher)
     {
         _locations = locations;
         _trasher = trasher ?? new ShellTrasher();
     }
 
     /// <summary>정크 정리 때 쓰는 검사기: 고른 항목들의 루트만 허용.</summary>
-    public PathGuard DeleteGuard(IEnumerable<string> roots) =>
+    internal PathGuard DeleteGuard(IEnumerable<string> roots) =>
         new(roots, _locations.ProtectedFolders(), _locations.OneDriveRoots);
 
     /// <summary>휴지통 이동 때 쓰는 검사기: 프로필 안만, AppData · OneDrive는 제외.</summary>
-    public PathGuard TrashGuard() =>
+    internal PathGuard TrashGuard() =>
         new([_locations.Profile], _locations.ProtectedFolders(), _locations.OneDriveRoots,
             [Path.Combine(_locations.Profile, "AppData")]);
 
@@ -43,6 +46,10 @@ public sealed partial class Cleaner
         var report = new CleanReport();
         var targets = new List<string>();
         var roots = new List<string>();
+        // 허용 루트는 호출자가 넘긴 결과가 아니라 스캐너의 고정 목록에서만 온다(결과 객체는 public이라 위조할 수 있다)
+        var scanner = new JunkScanner(_locations);
+        var rules = scanner.DeleteRootRules();
+        var cutoff = DateTimeOffset.Now - scanner.TempMinimumAge;
         foreach (var id in itemIds.Order(StringComparer.Ordinal))
         {
             var item = result.Item(id);
@@ -56,12 +63,54 @@ public sealed partial class Cleaner
                 report.SkippedItems.Add(new(item.Name, "지우지 않는 항목(안내만)"));
                 continue;
             }
-            roots.Add(item.Root);
-            targets.AddRange(item.Targets);
+            var rule = PathSyntax.TryNormalize(item.Root, out var itemRoot, out _)
+                ? rules.FirstOrDefault(r => PathSyntax.TryNormalize(r.Root, out var rr, out _)
+                                            && string.Equals(rr, itemRoot, StringComparison.OrdinalIgnoreCase))
+                : null;
+            if (rule is null || IsUnsafeJunkRoot(itemRoot, rule.IsTemp))
+            {
+                report.SkippedItems.Add(new(item.Name, "스캐너가 정한 정크 폴더가 아님"));
+                continue;
+            }
+            roots.Add(itemRoot);
+            foreach (var t in item.Targets)
+            {
+                string? reason = TargetReason(t, itemRoot, rule, cutoff);
+                if (reason is null) targets.Add(t);
+                else report.SkippedItems.Add(new(_locations.Display(t), reason));
+            }
         }
         if (targets.Count > 0)
             report.Merge(Remove(targets, Mode.Delete, DeleteGuard(roots), isCancelled));
         return report;
+    }
+
+    /// <summary>정크 루트가 보호 폴더(프로필 · AppData · 알려진 폴더 · OneDrive)와 같거나 그 위이면 true. Temp 자체는 따로 확인한다.</summary>
+    private bool IsUnsafeJunkRoot(string root, bool isTemp)
+    {
+        if (root.Length <= 3) return true;
+        var list = isTemp ? _locations.ProtectedFoldersExceptTemp() : _locations.ProtectedFolders();
+        return list.Any(p => PathSyntax.TryNormalize(p, out var n, out _) && PathSyntax.IsSameOrUnder(n, root));
+    }
+
+    /// <summary>목표가 그 루트의 바로 아래 항목이고, 분류 규칙(썸네일 이름 · Temp 7일)을 지금도 만족하는지. 아니면 이유.</summary>
+    private static string? TargetReason(string target, string root, JunkScanner.RootRule rule, DateTimeOffset cutoff)
+    {
+        if (!PathSyntax.TryNormalize(target, out var t, out var rej)) return rej.Describe();
+        int slash = t.LastIndexOf('\\');
+        if (slash < 3 || !string.Equals(t[..slash], root, StringComparison.OrdinalIgnoreCase)) return "정크 폴더 바로 아래 항목이 아님";
+        if (rule.Filter is not null || rule.IsTemp)
+        {
+            var st = FileWalker.Stat(t);
+            if (st is null) return PathRejection.NotFound.Describe();
+            if (rule.Filter is not null && !rule.Filter(st.Value)) return "이 분류에서 지우는 항목이 아님";
+            if (rule.IsTemp)
+            {
+                var m = FileWalker.Measure(t);
+                if (m.HadUnreadable || m.NewestWrite is not { } newest || newest >= cutoff) return "최근에 바뀐 임시 항목이라 건너뜀";
+            }
+        }
+        return null;
     }
 
     /// <summary>큰 파일 스캔 결과에서 고른 파일을 휴지통으로 옮긴다.</summary>

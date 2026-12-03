@@ -131,6 +131,84 @@ public class CleanerTests
         Assert.True(File.Exists(m["dump"]));
     }
 
+    private static JunkScanResult Forge(string root, params string[] targets) => new()
+    {
+        ScannedAt = DateTimeOffset.Now,
+        Items =
+        [
+            new JunkItem
+            {
+                Id = "x", Category = JunkCategory.crashDumps, Name = "forged", DisplayPath = "x", Safety = Safety.safe,
+                Root = root, Targets = targets,
+            },
+        ],
+    };
+
+    /// <summary>리뷰 B1 탐침: 위조한 결과의 Root를 문서 폴더 · 프로필 · AppData로 두면 그 아래를 지울 수 있었다.</summary>
+    [Fact]
+    public void ForgedRootIsNotTrusted_DocumentsProfileAppData()
+    {
+        using var fp = new FakeProfile();
+        var m = Seed(fp);
+        var cleaner = new Cleaner(fp.Locations);
+        foreach (var (root, target) in new[]
+                 {
+                     (fp.P("Documents"), m["docs"]),
+                     (fp.Profile, fp.P("Documents")),
+                     (fp.Profile, fp.P("OneDrive")),
+                     (Path.Combine(fp.Profile, "AppData"), fp.P(@"AppData\Roaming")),
+                     (fp.Roaming("Code"), fp.Roaming(@"Code\User")),
+                     (fp.Outside, m["outsideKeep"]),
+                 })
+        {
+            var report = cleaner.Clean(new HashSet<string> { "x" }, Forge(root, target));
+            Assert.Equal(0, report.ProcessedCount);
+            Assert.Equal("스캐너가 정한 정크 폴더가 아님", Assert.Single(report.SkippedItems).Reason);
+        }
+        foreach (var k in new[] { "docs", "onedrive", "outsideKeep", "codeSettings", "chromeCookies" })
+            Assert.True(File.Exists(m[k]), $"{k}는 남아야 함");
+    }
+
+    [Fact]
+    public void ForgedTargetsUnderARealRootAreRecheckedAgainstTheCategoryRules()
+    {
+        using var fp = new FakeProfile();
+        var m = Seed(fp);
+        var nested = fp.Write(fp.Local(@"CrashDumps\sub\deep.dmp"), "deep");
+        var cleaner = new Cleaner(fp.Locations);
+        // 썸네일 루트에 iconcache(지우지 않는 항목)를 끼워 넣음
+        var r1 = cleaner.Clean(new HashSet<string> { "x" }, Forge(fp.Local(@"Microsoft\Windows\Explorer"), m["iconcache"]));
+        Assert.Equal("이 분류에서 지우는 항목이 아님", Assert.Single(r1.SkippedItems).Reason);
+        // Temp 루트에 최근 항목을 끼워 넣음(7일 조건을 정리 때 다시 본다)
+        var r2 = cleaner.Clean(new HashSet<string> { "x" }, Forge(fp.Locations.Temp, m["tempNew"], Path.GetDirectoryName(m["tempMixedNew"])!));
+        Assert.Equal(2, r2.SkippedItems.Count);
+        Assert.All(r2.SkippedItems, s => Assert.Equal("최근에 바뀐 임시 항목이라 건너뜀", s.Reason));
+        // 루트 바로 아래가 아닌 깊은 경로
+        var r3 = cleaner.Clean(new HashSet<string> { "x" }, Forge(fp.Local("CrashDumps"), nested));
+        Assert.Equal("정크 폴더 바로 아래 항목이 아님", Assert.Single(r3.SkippedItems).Reason);
+        foreach (var f in new[] { m["iconcache"], m["tempNew"], m["tempMixedNew"], nested }) Assert.True(File.Exists(f));
+        // 진짜 항목은 그대로 지워진다
+        var ok = cleaner.Clean(new HashSet<string> { "x" }, Forge(fp.Local("CrashDumps"), m["dump"]));
+        Assert.Equal(1, ok.ProcessedCount);
+        Assert.False(File.Exists(m["dump"]));
+    }
+
+    [Fact]
+    public void TempPointingAtTheProfileIsNeverAJunkRoot()
+    {
+        using var fp = new FakeProfile();
+        var docs = fp.Write(fp.P(@"Documents\보고서.docx"), "report", Old);
+        var oldFile = fp.Write(fp.P("old.txt"), "old", Old);
+        var loc = fp.Locations with { Temp = fp.Profile };
+        var scan = new JunkScanner(loc).Scan();
+        Assert.Empty(scan.ItemsIn(JunkCategory.tempFiles));
+        Assert.Contains(scan.SkippedRoots, s => s.Reason.Contains("TEMP"));
+        var report = new Cleaner(loc).Clean(new HashSet<string> { "x" }, Forge(fp.Profile, oldFile, fp.P("Documents")));
+        Assert.Equal(0, report.ProcessedCount);
+        Assert.True(File.Exists(docs));
+        Assert.True(File.Exists(oldFile));
+    }
+
     [Fact]
     public void SwappingAFolderForAJunctionAfterScanDeletesOnlyTheLink()
     {

@@ -24,3 +24,11 @@ M:System.Diagnostics.Process.Start(System.String,System.Collections.Generic.IEnu
 M:System.Diagnostics.Process.Start(System.Diagnostics.ProcessStartInfo);프로세스 실행 금지
 M:System.Diagnostics.Process.Start(System.String,System.String,System.Security.SecureString,System.String);프로세스 실행 금지
 M:System.Diagnostics.Process.Start(System.String,System.String,System.String,System.Security.SecureString,System.String);프로세스 실행 금지
+T:Windows.Storage.StorageFile;WinRT 파일 API(DeleteAsync · MoveAsync · RenameAsync)는 쓰지 않는다
+T:Windows.Storage.StorageFolder;WinRT 폴더 API(DeleteAsync · RenameAsync)는 쓰지 않는다
+T:Windows.Storage.IStorageItem;WinRT 항목 지우기 · 이름 바꾸기는 쓰지 않는다
+T:Windows.Storage.IStorageFile;WinRT 파일 옮기기 · 바꾸기는 쓰지 않는다
+M:Windows.Management.Deployment.PackageManager.RemovePackageAsync(System.String);앱 제거는 2단계 제거 실행기에서만
+M:Windows.Management.Deployment.PackageManager.RemovePackageAsync(System.String,Windows.Management.Deployment.RemovalOptions);앱 제거는 2단계 제거 실행기에서만
+M:Windows.Management.Deployment.PackageManager.DeprovisionPackageForAllUsersAsync(System.String);앱 제거는 2단계 제거 실행기에서만
+M:System.IO.File.Copy(System.String,System.String,System.Boolean);덮어쓰기 금지
