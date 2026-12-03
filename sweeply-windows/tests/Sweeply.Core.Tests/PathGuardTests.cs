@@ -61,7 +61,7 @@ public class PathSyntaxTests
 public class PathGuardTests
 {
     private static PathGuard GuardFor(FakeProfile fp, params string[] roots) =>
-        new(roots, fp.Locations.ProtectedFolders(), fp.Locations.OneDriveRoots);
+        new(roots, fp.Locations.ProtectedFolders(), fp.Locations.CloudRoots);
 
     [Fact]
     public void AcceptsItemInsideRootAndReturnsFinalPath()
@@ -232,11 +232,11 @@ public class PathGuardTests
     {
         using var fp = new FakeProfile();
         var odFile = fp.Write(fp.P(@"OneDrive\사진\photo.jpg"));
-        var g = new PathGuard([fp.Profile], fp.Locations.ProtectedFolders(), fp.Locations.OneDriveRoots);
-        Assert.Equal(PathRejection.OneDrive, g.Check(odFile).Rejection);
-        Assert.Equal(PathRejection.OneDrive, g.Check(fp.P("OneDrive")).Rejection);
+        var g = new PathGuard([fp.Profile], fp.Locations.ProtectedFolders(), fp.Locations.CloudRoots);
+        Assert.Equal(PathRejection.CloudSyncFolder, g.Check(odFile).Rejection);
+        Assert.Equal(PathRejection.CloudSyncFolder, g.Check(fp.P("OneDrive")).Rejection);
         // OneDrive 안을 루트로 줘도 쓰지 않는다
-        Assert.Empty(new PathGuard([fp.P(@"OneDrive\사진")], null, fp.Locations.OneDriveRoots).UsableRoots);
+        Assert.Empty(new PathGuard([fp.P(@"OneDrive\사진")], null, fp.Locations.CloudRoots).UsableRoots);
     }
 
     [Fact]

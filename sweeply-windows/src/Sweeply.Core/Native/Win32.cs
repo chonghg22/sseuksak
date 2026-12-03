@@ -30,6 +30,13 @@ internal static unsafe partial class Win32
     public const uint FILE_ATTRIBUTE_OFFLINE = 0x1000;
     public const uint FILE_ATTRIBUTE_RECALL_ON_OPEN = 0x40000;
     public const uint FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS = 0x400000;
+    /// <summary>클라우드 동기화 파일의 "항상 이 기기에 유지"(내려받은 placeholder에도 붙는다)</summary>
+    public const uint FILE_ATTRIBUTE_PINNED = 0x80000;
+    /// <summary>클라우드 동기화 파일의 "공간 확보 가능"</summary>
+    public const uint FILE_ATTRIBUTE_UNPINNED = 0x100000;
+    /// <summary>열면 내려받기를 일으키거나 클라우드 동기화 대상임을 뜻하는 속성 묶음.</summary>
+    public const uint CloudAttributes = FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS | FILE_ATTRIBUTE_RECALL_ON_OPEN | FILE_ATTRIBUTE_OFFLINE
+                                        | FILE_ATTRIBUTE_PINNED | FILE_ATTRIBUTE_UNPINNED;
     public const uint INVALID_FILE_ATTRIBUTES = 0xFFFFFFFF;
 
     /// <summary>클라우드 파일 reparse tag 묶음(IO_REPARSE_TAG_CLOUD ~ CLOUD_F). 아래 12비트를 지우고 비교한다.</summary>
@@ -268,9 +275,12 @@ internal static unsafe partial class Win32
 
     public static bool IsCloudTag(uint tag) => (tag & ~IO_REPARSE_TAG_CLOUD_MASK) == IO_REPARSE_TAG_CLOUD;
 
-    /// <summary>열면 내려받기를 일으키거나 내용이 로컬에 없는 파일(클라우드 placeholder · 오프라인).</summary>
+    /// <summary>
+    /// 열면 내려받기를 일으키거나 내용이 로컬에 없는 파일, 또는 클라우드 동기화 대상 파일(placeholder · 오프라인 · 고정/고정 해제 · 클라우드 reparse tag).
+    /// 내려받기를 마친 placeholder도 클라우드 reparse tag가 남아 있어 여기서 걸린다.
+    /// </summary>
     public static bool IsCloudOrOffline(uint attributes, uint reparseTag) =>
-        (attributes & (FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS | FILE_ATTRIBUTE_RECALL_ON_OPEN | FILE_ATTRIBUTE_OFFLINE)) != 0
+        (attributes & CloudAttributes) != 0
         || ((attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 && IsCloudTag(reparseTag));
 
     public static string? KnownFolder(Guid id)

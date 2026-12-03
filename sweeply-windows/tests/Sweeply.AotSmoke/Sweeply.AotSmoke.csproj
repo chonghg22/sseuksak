@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    NativeAOT 연기 시험. CI가 `dotnet publish -r win-x64`로 NativeAOT 게시를 하고 실행한다.
+    엔진(PathGuard · 스캐너 · AppInventory(WinRT) · ShellTrasher의 IFileOperation 소스 생성 COM)이 AOT에서 도는지 본다.
+    모든 쓰기 · 지우기는 %TEMP%\sweeply-tests-aot-* 안에서만 한다. 솔루션에는 넣지 않는다(게시 전용).
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <PublishAot>true</PublishAot>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Sweeply.Core\Sweeply.Core.csproj" />
+  </ItemGroup>
+</Project>

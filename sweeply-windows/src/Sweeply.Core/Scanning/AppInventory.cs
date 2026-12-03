@@ -31,14 +31,22 @@ public sealed record PackageRecord
     public string? InstallLocation { get; init; }
     public bool IsFramework { get; init; }
     public bool IsResourcePackage { get; init; }
-    public bool NonRemovable { get; init; }
+    /// <summary>Windows 구성 요소로 서명된 패키지(<c>SignatureKind == System</c>)</summary>
+    public bool IsSystemSigned { get; init; }
+    /// <summary>Windows의 제거 차단 목록에 있는 패키지 패밀리(<c>IsPackageFamilyInUninstallBlocklist</c>)</summary>
+    public bool InUninstallBlocklist { get; init; }
+    /// <summary>
+    /// <c>Get-AppxPackage</c>의 <c>NonRemovable</c>과 같은 판정: 시스템 서명이거나 제거 차단 목록에 있다.
+    /// (Windows의 PowerShell 모듈 <c>Microsoft.Windows.Appx.PackageManager.Commands</c>가 정확히 이 두 조건을 쓴다.)
+    /// </summary>
+    public bool NonRemovable => IsSystemSigned || InUninstallBlocklist;
 }
 
 /// <summary>
 /// 설치된 앱 목록(읽기 전용). Win32: HKLM 64 · HKLM 32(WOW6432Node) · HKCU의 Uninstall 키. MSIX: 현재 사용자 패키지.
 /// 아무것도 실행하지 않는다 — 제거 명령은 어떻게 실행할 수 있는지만 분류한다.
 /// </summary>
-public static class AppInventory
+public static partial class AppInventory
 {
     private const string UninstallKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall";
 
@@ -93,6 +101,7 @@ public static class AppInventory
         }
         foreach (var p in packages)
         {
+            // 프레임워크 · 리소스 패키지는 앱이 아니다(다른 앱이 쓴다) — 목록에 넣지 않는다
             if (p.IsFramework || p.IsResourcePackage) continue;
             apps.Add(new AppEntry
             {
@@ -102,8 +111,10 @@ public static class AppInventory
                 Version = p.Version,
                 Source = AppSource.msix,
                 InstallLocation = p.InstallLocation,
+                // 시스템 · 제거 차단 패키지는 제거 대상이 아니다(보여 주기만 하고 제거 단추를 주지 않는다)
                 UninstallKind = p.NonRemovable ? UninstallKind.none : UninstallKind.msixPackage,
-                UninstallNote = p.NonRemovable ? "Windows가 제거를 막은 앱" : null,
+                UninstallNote = p.IsSystemSigned ? "Windows 구성 요소(시스템 서명)라 제거할 수 없음"
+                    : p.InUninstallBlocklist ? "Windows가 제거를 막은 앱(제거 차단 목록)" : null,
             });
         }
         apps.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase));
@@ -182,7 +193,7 @@ public static class AppInventory
         return list;
     }
 
-    private static List<PackageRecord> ReadPackages(List<string> errors)
+    internal static List<PackageRecord> ReadPackages(List<string> errors)
     {
         var list = new List<PackageRecord>();
         try
@@ -206,7 +217,8 @@ public static class AppInventory
                         InstallLocation = location,
                         IsFramework = p.IsFramework,
                         IsResourcePackage = p.IsResourcePackage,
-                        NonRemovable = SafeNonRemovable(p),
+                        IsSystemSigned = SafeIsSystemSigned(p),
+                        InUninstallBlocklist = IsInUninstallBlocklist(p.Id.FamilyName),
                     });
                 }
                 catch (Exception e)
@@ -235,10 +247,28 @@ public static class AppInventory
         catch (Exception) { return null; }
     }
 
-    private static bool SafeNonRemovable(Windows.ApplicationModel.Package p)
+    private static bool SafeIsSystemSigned(Windows.ApplicationModel.Package p)
     {
-        // Windows SDK 투영에 Package.IsNonRemovable이 없다. 시스템 서명 패키지(Windows 구성 요소)를 "제거 불가"로 본다(근삿값).
         try { return p.SignatureKind == Windows.ApplicationModel.PackageSignatureKind.System; }
-        catch (Exception) { return false; }
+        catch (Exception) { return true; } // 확인할 수 없으면 제거하지 않는 쪽으로
     }
+
+    /// <summary>
+    /// Windows의 MSIX 제거 차단 목록에 있는지(읽기 전용 질의, <c>appxalluserstore.dll</c>). 확인할 수 없으면 true(제거하지 않는 쪽).
+    /// </summary>
+    public static bool IsInUninstallBlocklist(string packageFamilyName)
+    {
+        try
+        {
+            int hr = IsPackageFamilyInUninstallBlocklist(packageFamilyName, out int present);
+            return hr < 0 || present != 0;
+        }
+        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException)
+        {
+            return true;
+        }
+    }
+
+    [System.Runtime.InteropServices.LibraryImport("appxalluserstore.dll", StringMarshalling = System.Runtime.InteropServices.StringMarshalling.Utf16)]
+    private static partial int IsPackageFamilyInUninstallBlocklist(string packageFamilyName, out int isPresent);
 }
