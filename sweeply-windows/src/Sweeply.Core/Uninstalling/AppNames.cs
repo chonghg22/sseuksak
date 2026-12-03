@@ -128,6 +128,10 @@ public static partial class AppNames
         var keys = new List<string>();
         if (CleanPublisher(publisher) is { } p) keys.Add(Compact(p));
         if (publisher is not null && IsUsable(publisher) && !keys.Contains(Compact(publisher))) keys.Add(Compact(publisher));
+        // 첫 낱말(5자 이상): "NetSarang Computer, Inc." → netsarang. 게시자 폴더 · 키 자체는 안에 이 앱 것만 있고 같은 게시자의
+        // 다른 앱이 설치돼 있지 않을 때만 정확히 일치이고, 아니면 "함께 쓰는 곳"(기본 해제 + 경고)이다.
+        if (CleanPublisher(publisher) is { } cp && cp.Contains(' ') && FirstWord(cp) is { Length: >= 5 } fw && IsUsable(fw, 5) && !keys.Contains(fw))
+            keys.Add(fw);
         return keys;
     }
 

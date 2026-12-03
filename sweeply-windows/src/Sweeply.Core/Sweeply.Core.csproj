@@ -9,5 +9,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Sweeply.Core.Tests" />
     <InternalsVisibleTo Include="Sweeply.AotSmoke" />
+    <!-- 미리보기: UAC 창을 띄우지 않고 "거절"만 흉내 내려고 ElevationClient의 띄우기 입구를 바꿔 끼운다 -->
+    <InternalsVisibleTo Include="Sweeply.Ui.Preview" />
   </ItemGroup>
 </Project>

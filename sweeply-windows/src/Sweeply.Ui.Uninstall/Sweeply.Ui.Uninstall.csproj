@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    앱 제거 화면(WPF UserControl + 뷰모델). 앱 본체(Sweeply.App)가 아직 main에 없어 독립 라이브러리로 둔다.
+    연결: 앱 본체가 이 프로젝트를 참조하고, "앱 제거" 탐색 항목에 new AppsUninstallPage(new UninstallViewModel(UninstallEngine.Current))를 넣는다.
+    색은 모두 Fluent 테마 리소스(DynamicResource)라 앱의 ThemeMode(라이트 · 다크)를 그대로 따른다.
+  -->
+  <PropertyGroup>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>Sweeply.Ui.Uninstall</RootNamespace>
+    <AssemblyName>Sweeply.Ui.Uninstall</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Sweeply.Core\Sweeply.Core.csproj" />
+    <!-- UAC 도우미 exe가 앱과 같은 폴더에 오게 -->
+    <ProjectReference Include="..\Sweeply.Elevate\Sweeply.Elevate.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Sweeply.Core.Tests" />
+  </ItemGroup>
+</Project>

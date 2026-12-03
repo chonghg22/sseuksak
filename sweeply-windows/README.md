@@ -1,6 +1,6 @@
 # sweeply-windows
 
-Sweeply의 Windows 버전. **1단계: 엔진 + 읽기 전용 CLI + 안전 시험 + CI.** 화면(WPF)과 MCP 도우미는 아직 없다.
+Sweeply의 Windows 버전. **1단계: 엔진 + 읽기 전용 CLI + 안전 시험 + CI**, **2단계 C: 앱 제거(공식 제거 프로그램 + 남은 흔적 + UAC 도우미 + 화면 라이브러리)**. 앱 본체(WPF)와 MCP 도우미는 다른 작업에서 붙인다.
 
 - 스택: C# / .NET 10(LTS). 화면은 나중에 WPF, MCP 도우미는 NativeAOT 콘솔로 붙인다.
 - 설계 근거: 계획 보고서 "Sweeply Windows 버전 — 현황 진단과 계획"(2.2 정리 대상, 2.4 앱 목록, 3장 안전 규칙, 3.5 시험 계획).
@@ -19,7 +19,14 @@ sweeply-windows/
     Safety/PathGuard.cs     핸들 기반 경로 검사
     Cleaning/Cleaner*.cs    지우기 · 휴지통 이동이 있는 유일한 곳
     Scanning/               JunkScanner · LargeFileScanner · AppInventory · FileWalker · UserLocations
+    Uninstalling/           앱 제거: Uninstaller(공식 제거 실행) · ProcessLauncher(프로세스 실행은 여기만) · LeftoverScanner · RegistryRules(허용 목록)
+    Elevation/              UAC 도우미와의 약속: 파이프(관리자 · SYSTEM만) · 요청(항목 ID만) · 도우미 쪽 검증(ElevatedService)
   src/Sweeply.Scan/         sweeply-scan.exe (읽기 전용 CLI)
+  src/Sweeply.Elevate/      sweeply-elevate.exe — UAC 도우미(requireAdministrator, 관리자 영역 남은 흔적만)
+  src/Sweeply.Ui.Uninstall/ 앱 제거 화면(WPF UserControl + 뷰모델). 앱 본체가 참조해 탐색 항목에 넣는다
+  tests/Sweeply.FakeUninstaller/ 가짜 제거 프로그램(시험 키 · 임시 폴더만 다룸)
+  tests/Sweeply.Ui.Preview/ 앱 제거 화면 미리보기 · PrintWindow 캡처(가짜 앱으로 실제 엔진을 돌림)
+  tests/TestKit/FakeApp.cs  가짜 앱 Lumen Notes(임시 폴더 + HKCU\Software\SweeplyTests 시험 키)
   tests/Sweeply.Core.Tests/ xUnit v3
   tests/BannedApiCanary/    일부러 File.Delete를 부르는 프로젝트(CI가 RS0030으로 실패하는지 확인, 솔루션 밖)
   tests/Sweeply.AotSmoke/   NativeAOT 연기 시험(CI가 게시 · 실행: 스캐너 · WinRT 앱 목록 · IFileOperation, 솔루션 밖)
@@ -46,6 +53,7 @@ MSIX 앱 목록: 프레임워크 · 리소스 패키지는 목록에서 빼고, 
 sweeply-scan junk  [--json]
 sweeply-scan large [--json] [--min-mb 100] [--root <프로필 안 폴더>] [--limit 50]
 sweeply-scan apps  [--json] [--no-msix]
+sweeply-scan leftovers --app <앱 이름 또는 ID> [--json]   # 남은 흔적 찾기만(설치된 앱이면 "아직 설치됨" 미리보기)
 ```
 
 무엇도 지우거나 옮기지 않는다. CLI 소스 · 어셈블리가 `Cleaner`를 참조하지 않는지 시험이 확인한다. 파일 내용을 읽는 것은 브라우저 `Local State`(프로필 목록) 하나뿐이고, 나머지는 디렉터리 열거 정보(크기 · 속성 · 시각)만 쓴다.
@@ -66,6 +74,35 @@ sweeply-scan apps  [--json] [--no-msix]
 | 보호 · 시스템 | 드라이브 루트, 프로필, AppData 셋, 알려진 폴더, Temp 자체, 허용 루트 자체는 거부. Windows 폴더 · `$Recycle.Bin` · `System Volume Information` 아래는 무조건 거부 |
 | 휴지통(사용자 파일) | `IFileOperation`(STA, `[GeneratedComInterface]` 소스 생성 COM — NativeAOT 호환). **검사한 그 객체를 옮긴다**: 부모 폴더를 공유 삭제 없이 열어 고정(부모 · 조상 이름 바꾸기 · 정션 바꿔치기 불가) → 이동 직전 경로를 새로 열어 (볼륨 일련번호, 파일 ID)가 검사 때와 같은지, 검사한 핸들의 최종 경로가 그대로인지 확인(셸 항목을 만든 뒤 한 번 더) → 옮긴 뒤 검사한 핸들이 `$Recycle.Bin` 안을 가리키는지로 판정. 조용한 영구 삭제 3중 대응: ① 고정 드라이브 + `SHQueryRecycleBin` 성공 + 그룹 정책(`Policies\Explorer\NoRecycleFiles` · `RecycleBinSize`, HKCU · HKLM) · 예전 전역 설정 · 볼륨 설정(NukeOnDelete · MaxCapacity)상 휴지통이 받아 줄 때만(설정이 없으면 드라이브의 5%로 낮게 추정, 볼륨을 모르면 옮기지 않음) — 아니면 건너뛰고 이유를 보고 ② `FOFX_RECYCLEONDELETE` + `FOF_WANTNUKEWARNING` ③ 휴지통에 안 갔으면 결과에 "영구 삭제됨"으로 적음 |
 | 실패는 건너뜀 | 공유 위반 → "사용 중", 접근 거부 → "권한 없음", 못 읽는 폴더 → 스캔 결과 `unreadable` |
+
+## 앱 제거(2단계 C, Revo 방식)
+
+흐름: 공식 제거 프로그램 실행 → 끝날 때까지 대기 → 앱이 정말 사라졌는지 확인 → 남은 흔적 찾기 → 고르기 → 정리 전 확인 창 → 정리 → .reg로 되돌리기 안내.
+
+| 단계 | 구현 |
+| --- | --- |
+| 앱 목록 | `AppInventory`(HKLM 64 · 32 · HKCU Uninstall 키 + MSIX). 키 이름 · 제품 코드 · 제거 명령 · 패키지 이름을 함께 읽는다 |
+| 공식 제거 | Win32: 실행 직전에 레지스트리의 `UninstallString`을 **다시 읽어** `CreateProcessW`로 셸 없이 실행(`lpApplicationName` = 검사한 `.exe` 절대 경로). msiexec는 문자열을 쓰지 않고 `System32\msiexec.exe /x {제품 코드}`를 직접 만든다. `cmd` · `rundll32` · 스크립트 · 따옴표 없는 공백 경로 · 없는 파일은 **안내만**. 관리자 권한이 필요한 제거 프로그램은 `ShellExecuteExW("runas")`(UAC). 작업 개체로 자식(NSIS · Inno 재실행)까지 기다린다. 스토어 앱은 `RemovePackageAsync`(현재 사용자만, `.editorconfig`로 이 파일 하나만 금지 예외) |
+| 사라졌는지 | Uninstall 키가 없거나, 키만 남고 제거 프로그램 파일이 없거나 MSI 제품이 등록돼 있지 않으면 "제거됨". 아니면 남은 흔적을 **정리하지 않는다**(찾기 미리보기만) |
+| 남은 흔적 | 앱 이름(버전 · 아키텍처 꼬리 뗌) · 게시자(회사 꼬리 뗌) · 설치 경로 · 제품 코드로 찾는다. 파일: `%APPDATA%` · `%LOCALAPPDATA%` · `LocalLow` · `%LOCALAPPDATA%\Programs`의 `<앱>` · `<게시자>\<앱>`, `%TEMP%`(제품 코드 · 앱 이름), 시작 메뉴 · 바탕 화면 바로가기(이름 또는 `.lnk` 대상이 원래 설치 폴더 — `.lnk`를 직접 파싱), 원래 설치 폴더(앱 이름과 맞는 정해진 꼴일 때만), 스토어 앱 데이터. 레지스트리: `Software\<게시자>\<앱>` · `Software\<앱>`, 남은 Uninstall 키, 실행 명령이 원래 설치 폴더인 `Classes\<프로토콜>` |
+| 확신도 | 정확히 일치(기본 선택) · 이름만 비슷(기본 해제) · 함께 쓰는 곳(같은 게시자 폴더 · 키, 다른 앱 설치 폴더를 품은 곳 — 기본 해제 + 경고). 다른 설치된 앱 이름과 같은 곳은 아예 뺀다. 관리자 영역(Program Files · ProgramData · 모든 사용자 시작 메뉴 · 공용 바탕 화면 · HKLM)은 '관리자 필요', 기본 해제 |
+| 레지스트리 허용 목록 | `RegistryRules`: Software 뿌리 기준 `<게시자 또는 앱>[\<앱>]`(두 단계까지), `Microsoft\Windows\CurrentVersion\Uninstall\<키>`, (HKLM) `WOW6432Node\…` 같은 꼴, (HKCU) `Classes\<ProgID>` 한 단계만. `Microsoft` · `Windows` · `Classes` · `Policies` · `WOW6432Node` 등 시스템 · 공용 키, 확장자 연결, `CLSID` 등은 거부. Software 뿌리 밖(`SYSTEM` 등)은 분류조차 안 된다 |
+| 정리 | `Cleaner.CleanLeftovers`: 결과 객체를 믿지 않고 **같은 앱으로 다시 찾아** 같은 ID로 있는 항목만. 파일 · 폴더 · 바로가기는 PathGuard 검사 후 휴지통으로(폴더째 — 같은 볼륨 이름 바꾸기라 안의 정션은 링크째 옮겨짐, 클라우드 파일 · 못 읽는 곳이 있으면 건너뜀). 레지스트리는 링크(`REG_LINK`)를 따라가지 않고 읽어 `.reg`(UTF-16, `reg import`로 되돌림)로 백업 → 다시 읽어 확인 → 지우기 직전 내용이 백업과 같을 때만 검사한 핸들로(`NtDeleteKey`) 아래부터 지운다. 백업 실패 → 지우지 않음. 백업 위치 `%LOCALAPPDATA%\Sweeply\백업\레지스트리` |
+| 관리자 항목 | 앱 본체는 끝까지 관리자 없이 돈다. 고른 관리자 항목이 있을 때만 `sweeply-elevate.exe`를 UAC로 띄운다(아래). 거절하면 그 항목만 "건너뜀" |
+
+### UAC 도우미(sweeply-elevate.exe)와의 전달
+
+- **명령 줄**: `--pipe sweeply-elevate-<128비트 난수> --parent <앱 PID>`뿐. 경로 · 항목을 명령 줄로 받지 않는다(다른 꼴이면 종료 코드 2).
+- **파이프**: 앱(관리자 아님)이 **먼저** 만든다. `FILE_FLAG_FIRST_PIPE_INSTANCE`(이미 같은 이름이 있으면 실패 → 가로채기 방지), 인스턴스 1개, `PIPE_REJECT_REMOTE_CLIENTS`, DACL `D:P(A;;GA;;;BA)(A;;GA;;;SY)` — 관리자 그룹 · SYSTEM만. 올리지 않은 프로세스의 토큰에서 BA는 "거부 전용"이라 **같은 사용자의 다른 일반 프로세스는 붙을 수 없다**.
+- **상대 확인**: 앱은 `GetNamedPipeClientProcessId` = 방금 띄운 도우미 PID인지, 도우미는 `GetNamedPipeServerProcessId` = 명령 줄의 부모 PID인지 본다. 도우미가 세션 난수(256비트)를 인사로 보내고, 요청은 그 값을 돌려줘야 한다(다른 연결 · 다시 보내기 거부). 요청 하나 → 답 하나 → 끝.
+- **요청 내용**: 앱 정보(이름 · 게시자 · 버전 · 제품 코드 · 키 이름 — 길이 · 꼴 검사, 설치 위치는 "힌트"로 스캐너의 정해진 꼴 규칙을 다시 통과해야 함) + 항목 ID(`[frs]:[0-9a-f]{16}`, 최대 500개). 경로는 없다.
+- **도우미 안 검증**: 이 PC의 실제 위치(`LeftoverEnvironment.Current`) · 실제 앱 목록으로 관리자 영역을 **다시 찾고**, 앱이 아직 설치돼 있으면 거부, 다시 찾은 관리자 항목에 같은 ID로 있는 것만 `Cleaner.CleanLeftovers`(같은 PathGuard · 휴지통 · .reg 백업 규칙)로 정리한다.
+- **왜 이것으로 충분한가 · 한계**: 다른 프로세스는 (1) 파이프에 붙을 수 없고(DACL), (2) 이름을 미리 차지해도 앱이 만들기에 실패해 도우미를 띄우지 않으며(첫 인스턴스), (3) 도우미를 직접 UAC로 띄우더라도 도우미가 할 수 있는 일은 "설치돼 있지 않은 앱의, 허용 목록 꼴에 맞는 관리자 영역 흔적을 휴지통 · .reg 백업으로" 뿐이다 — 임의 경로 · 임의 키는 어떤 요청으로도 닿지 않는다. 설치 폴더(`%LOCALAPPDATA%\Programs\Sweeply`)가 사용자 쓰기 가능이라 같은 사용자의 악성 코드는 exe 자체를 바꿀 수 있다(관리자 없이 설치하는 방식의 본질적 한계 — UAC 창이 마지막 관문이고, 서명하면 게시자가 보인다).
+- **UAC 창의 다른 계정(OTS) 승격**: 도우미가 다른 관리자 계정으로 돌면 휴지통 · 백업 폴더가 그 계정 것이 된다(완료 화면에 실제 백업 경로를 보여 준다).
+
+### 시험
+
+`UninstallTests.cs` · `UninstallViewModelTests.cs`: 가짜 앱(임시 폴더 + `HKCU\Software\SweeplyTests\<id>` + 가짜 제거 프로그램)을 설치 → 실제로 띄워 제거(자기 자신을 다시 띄우는 NSIS 흉내 포함) → 남은 흔적 확신도 · 기본 선택 → 정리 → `reg import`로 되돌려 값 그대로인지. 취소한 제거 · 기다리기 그만두기 · 위조 결과 객체 · 백업 실패 · 레지스트리 링크 · 관리자 항목을 앱 본체에서 거부 · 도우미에 임의 경로 · 위조 ID · 다른 세션 · 설치된 앱 · 꼴이 틀린 앱 정보 · 파이프 DACL · 첫 인스턴스 · PID가 다른 연결 · UAC 거절. CI(관리자 러너)에서만: 실제 `sweeply-elevate.exe` 왕복 거부, 실제 HKLM 시험 키(`HKLM\SOFTWARE\SweeplyTests\<id>`, 끝나면 지움) 백업 · 삭제 · 되돌리기.
 
 ## 정리 대상(1단계에서 스캔하는 것)
 
