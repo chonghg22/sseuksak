@@ -363,7 +363,8 @@ public class RecycleTests
         Assert.Null(trasher.CanRecycle(file, 5000));
         var scan = LargeScan(fp);
         var report = new Cleaner(fp.Locations, trasher).MoveToRecycleBin(scan.Files.Select(f => f.Id).ToHashSet(), scan);
-        Assert.Equal(1, report.ProcessedCount);
+        Assert.True(report.ProcessedCount == 1,
+            "건너뜀: " + string.Join("; ", report.SkippedItems.Select(s => $"{s.Path} → {s.Reason}")));
         Assert.Empty(report.PermanentlyDeleted);
         Assert.False(File.Exists(file));
     }
