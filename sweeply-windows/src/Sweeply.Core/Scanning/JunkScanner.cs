@@ -328,7 +328,7 @@ public sealed class JunkScanner
                 Name = $"휴지통({drive.Name.TrimEnd('\\')})",
                 DisplayPath = drive.Name + "$Recycle.Bin",
                 Safety = Safety.caution,
-                Note = "1단계는 용량만 보여 줍니다. 비우기는 앱 단계에서 셸의 휴지통 비우기로만 합니다(파일을 직접 지우지 않음).",
+                Note = "비우면 되돌릴 수 없습니다. 파일을 직접 지우지 않고 셸의 휴지통 비우기로만 비웁니다.",
                 Size = info.i64Size,
                 FileCount = (int)Math.Min(int.MaxValue, info.i64NumItems),
             });
